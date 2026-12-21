@@ -134,12 +134,12 @@
     $('#kpis').innerHTML = k.map((x, i) => `<div class="kpi" style="--k:${x[3]};animation-delay:${i * 60}ms"><span class="ic">${x[4]}</span><div class="l">${x[0]}</div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join('');
   }
   function renderCharts() {
-    const L = MODEL.list, spk = L.filter(c => c.jenis === 'SPK');
+    const L = MODEL.list, spk = L.filter(c => c.jenis === 'SPK'), dark = document.documentElement.classList.contains('dark');
     if (typeof Chart !== 'undefined') {
-      Chart.defaults.color = '#64748b'; Chart.defaults.font.family = 'Inter, sans-serif'; Chart.defaults.borderColor = 'rgba(100,116,139,.15)';
+      Chart.defaults.color = dark ? '#94a3b8' : '#64748b'; Chart.defaults.font.family = 'Inter, sans-serif'; Chart.defaults.borderColor = dark ? 'rgba(255,255,255,.08)' : 'rgba(100,116,139,.15)';
     }
     const legend = { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } };
-    const donut = (id, map, fmt) => { const e = [...map.entries()].sort((a, b) => b[1] - a[1]); mk(id, { type: 'doughnut', data: { labels: e.map(x => x[0]), datasets: [{ data: e.map(x => x[1]), backgroundColor: PAL, borderColor: '#fff', borderWidth: 2 }] }, options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend, tooltip: { callbacks: { label: c => ` ${c.label}: ${fmt ? fmt(c.parsed) : c.parsed}` } } } } }); };
+    const donut = (id, map, fmt) => { const e = [...map.entries()].sort((a, b) => b[1] - a[1]); mk(id, { type: 'doughnut', data: { labels: e.map(x => x[0]), datasets: [{ data: e.map(x => x[1]), backgroundColor: PAL, borderColor: dark ? '#11182d' : '#fff', borderWidth: 2 }] }, options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend, tooltip: { callbacks: { label: c => ` ${c.label}: ${fmt ? fmt(c.parsed) : c.parsed}` } } } } }); };
 
     const val = trendMode === 'value', f = c => val ? c.nilai : 1;
     const ser = j => MONTHS.map((_, i) => L.filter(c => c.jenis === j && c.m === i).reduce((s, c) => s + f(c), 0));
@@ -235,8 +235,17 @@
     const body = rows.map(c => [c.jenis, c.nomor, c.paket, c.penyedia, c.bidang, fDate(c.tgl), fDate(c.batas), c.nilai].map(q).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [h.map(q).join(','), ...body].join('\n')], { type: 'text/csv' })); a.download = 'kontrak-pengadaan.csv'; a.click();
   }
+  function applyTheme(dark) {
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('pgd.theme', dark ? 'dark' : 'light'); } catch (e) { }
+    const b = $('#btnTheme');
+    if (b) { b.textContent = dark ? '☀️' : '🌙'; b.title = dark ? 'Ubah ke mode siang' : 'Ubah ke mode malam'; }
+    if (MODEL) renderCharts();
+  }
   function bind() {
     $('#btnSync').onclick = () => syncDrive(true);
+    $('#btnTheme').onclick = () => applyTheme(!document.documentElement.classList.contains('dark'));
+    applyTheme(document.documentElement.classList.contains('dark'));
     $('#btnSettings').onclick = openSettings;
     $('#btnCsv').onclick = csv;
     $('#fileInput').onchange = async e => {

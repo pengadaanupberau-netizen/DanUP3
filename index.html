@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>if(localStorage.getItem('pgd.theme')==='dark')document.documentElement.classList.add('dark')</script>
 </head>
 <body>
 <div class="bg-glow g1"></div><div class="bg-glow g2"></div>
@@ -30,6 +31,7 @@
     <label class="btn" title="Unggah file .xlsx secara manual">
       Unggah .xlsx<input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
     </label>
+    <button class="btn icon" id="btnTheme" title="Ubah ke mode malam">🌙</button>
     <button class="btn icon" id="btnSettings" title="Pengaturan sinkronisasi">⚙</button>
   </div>
 </header>

@@ -136,3 +136,36 @@ tbody tr:hover{background:#f1f6fd}
 
 .cite{color:#0369a1;font-weight:700}.note{padding:8px 10px;margin-bottom:8px;border-radius:8px;background:#fff7e6;border:1px solid #fde3a7;color:#92400e;font-size:12.5px}.srcs ol{margin:6px 0 0;padding-left:20px}.msg mark{background:#fef08a;border-radius:3px;padding:0 1px}
 .msg p{margin:0 0 8px}
+
+/* ===== Mode malam (dark) ===== */
+html.dark{--bg:#0b1020;--panel:rgba(255,255,255,.045);--bd:rgba(255,255,255,.09);--tx:#e8ecf7;--mut:#8f9ab8;--a:#38bdf8;--b:#a78bfa;--c:#34d399;--d:#fbbf24;--e:#fb7185}
+html.dark body{background:var(--bg)}
+html.dark .bg-glow{opacity:.28}
+html.dark .topbar{background:rgba(11,16,32,.78);box-shadow:none}
+html.dark .side{background:rgba(11,16,32,.92);box-shadow:none}
+html.dark .card,html.dark .kpi{box-shadow:none}
+html.dark .btn{background:var(--panel);color:var(--tx);box-shadow:none}
+html.dark .btn:hover{background:rgba(255,255,255,.09)}
+html.dark .btn.primary{background:linear-gradient(135deg,#0ea5e9,#7c3aed);color:#fff}
+html.dark .sync-status{background:var(--panel)}
+html.dark .nav:hover{background:rgba(255,255,255,.07);color:var(--tx)}
+html.dark .nav.on{background:linear-gradient(135deg,rgba(14,165,233,.25),rgba(124,58,237,.25));color:var(--tx)}
+html.dark .seg{background:rgba(255,255,255,.06)}
+html.dark .seg .on{background:rgba(255,255,255,.14);box-shadow:none;color:var(--tx)}
+html.dark input,html.dark select{background:rgba(255,255,255,.06);color:var(--tx)}
+html.dark select option{background:#151b33;color:var(--tx)}
+html.dark th{background:#151b33}
+html.dark tbody tr:hover{background:rgba(255,255,255,.05)}
+html.dark .tag{background:rgba(56,189,248,.15);color:var(--a)}
+html.dark .tag.pj{background:rgba(167,139,250,.18);color:var(--b)}
+html.dark .tag.ok{background:rgba(52,211,153,.15);color:var(--c)}
+html.dark .modal{background:rgba(5,8,18,.7)}
+html.dark .sheet{background:#121830;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+html.dark .toast{background:#1b2342;color:var(--tx)}
+html.dark .kpi .v{color:var(--tx)}
+html.dark .grad{background:linear-gradient(90deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text}
+html.dark .msg.bot{background:rgba(255,255,255,.06);border-color:var(--bd)}
+html.dark .srcs summary,html.dark .cite{color:#38bdf8}
+html.dark .srcs details div{background:rgba(11,16,32,.75);color:var(--tx)}
+html.dark .note{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.3);color:#fde68a}
+html.dark .msg mark{background:rgba(250,204,21,.3);color:#fef9c3}
