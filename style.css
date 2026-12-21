@@ -169,3 +169,15 @@ html.dark .srcs summary,html.dark .cite{color:#38bdf8}
 html.dark .srcs details div{background:rgba(11,16,32,.75);color:var(--tx)}
 html.dark .note{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.3);color:#fde68a}
 html.dark .msg mark{background:rgba(250,204,21,.3);color:#fef9c3}
+
+/* ===== Menu Keluar (kiri bawah sidebar) ===== */
+.side-out{margin-top:auto;display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:#e11d48;font:inherit;font-weight:600;cursor:pointer;transition:.15s;text-align:left}
+.side-out:hover{background:rgba(225,29,72,.1);border-color:rgba(225,29,72,.35)}
+html.dark .side-out{color:#fb7185}
+html.dark .side-out:hover{background:rgba(251,113,133,.12)}
+@media(max-width:860px){.side-out{margin-top:0;margin-left:auto;width:auto}}
+.logout-screen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:var(--bg);padding:20px}
+.logout-screen[hidden]{display:none}
+.logout-card{max-width:380px;width:100%;text-align:center;padding:36px 28px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.logout-card h2{margin:8px 0 0}
+.logout-card .btn{margin-top:10px}
