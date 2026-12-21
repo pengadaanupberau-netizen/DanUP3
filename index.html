@@ -1,0 +1,147 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Monitoring Pengadaan 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-glow g1"></div><div class="bg-glow g2"></div>
+<aside class="side" id="side"><div class="side-brand"><div class="logo"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 5-5"/></svg></div><b>Pengadaan</b></div><nav><a href="#" class="nav" data-view="dash"><span>📊</span>Dashboard</a><div class="nav-group" id="grpKontrak"><a href="#" class="nav has-sub" data-view="kontrak" data-j=""><span>📑</span>Terkontrak<i class="chev">▾</i></a><div class="sub"><a href="#" class="nav sub-i" data-view="kontrak" data-j="">Semua Kontrak</a><a href="#" class="nav sub-i" data-view="kontrak" data-j="SPK">SPK</a><a href="#" class="nav sub-i" data-view="kontrak" data-j="PJ">PJ</a></div></div><a href="#" class="nav" data-view="mitra" data-j=""><span>🏢</span>Mitra Terkontrak</a><a href="#" class="nav" data-view="regulasi" data-j=""><span>📚</span>Regulasi</a></nav></aside>
+<div class="shell">
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 5-5"/></svg></div>
+    <div>
+      <h1>Monitoring Pengadaan <span class="grad">2026</span></h1>
+      <p>PT PLN (Persero) UP3 Berau &middot; <span id="fileName">—</span></p>
+    </div>
+  </div>
+  <div class="actions">
+    <div class="sync-status" id="syncStatus"><span class="dot"></span><span id="syncText">Memuat…</span></div>
+    <button class="btn primary" id="btnSync" title="Ambil data terbaru dari Google Drive">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.8L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg>
+      Sinkronkan
+    </button>
+    <label class="btn" title="Unggah file .xlsx secara manual">
+      Unggah .xlsx<input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
+    </label>
+    <button class="btn icon" id="btnSettings" title="Pengaturan sinkronisasi">⚙</button>
+  </div>
+</header>
+
+<main>
+  <div id="viewDash" class="view">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid g-3">
+    <div class="card span2"><div class="card-h"><h3>Tren Bulanan</h3><div class="seg" id="segTrend"><button class="on" data-m="count">Jumlah</button><button data-m="value">Nilai</button></div></div><div class="chart-box"><canvas id="cTrend"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Porsi Nilai per Bidang</h3></div><div class="chart-box"><canvas id="cBidang"></canvas></div></div>
+  </section>
+
+  <section class="grid g-4">
+    <div class="card"><div class="card-h"><h3>Jenis Anggaran (SPK)</h3></div><div class="chart-box sm"><canvas id="cAOAI"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Kategori Pengadaan</h3></div><div class="chart-box sm"><canvas id="cKategori"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Metode Pengadaan</h3></div><div class="chart-box sm"><canvas id="cMetode"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Hasil IDD Mitra</h3></div><div class="chart-box sm"><canvas id="cIDD"></canvas></div></div>
+  </section>
+
+  <section class="grid g-2">
+    <div class="card"><div class="card-h"><h3>Top 10 Penyedia (Nilai Kontrak)</h3></div><div class="chart-box tall"><canvas id="cVendor"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>HPS vs Nilai Negosiasi per Bidang</h3><div class="seg" id="segHps"><button class="on" data-m="all">Semua</button><button data-m="SPK">SPK</button><button data-m="PJ">PJ</button></div></div><div class="chart-box tall"><canvas id="cHps"></canvas></div></div>
+  </section>
+
+  </div>
+  <div id="viewKontrak" class="view" hidden>
+  <section class="card table-card">
+    <div class="card-h wrap">
+      <h3>Daftar Kontrak <span class="count" id="rowCount"></span></h3>
+      <div class="filters">
+        <input type="search" id="q" placeholder="Cari paket, penyedia, nomor…">
+        <select id="fJenis"><option value="">SPK &amp; PJ</option><option>SPK</option><option>PJ</option></select>
+        <select id="fBidang"><option value="">Semua bidang</option></select>
+        <select id="fTW"><option value="">Semua TW</option></select>
+        <select id="fBulan"><option value="">Semua bulan</option></select>
+        <button class="btn sm" id="btnCsv">Ekspor CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+  </div>
+  <div id="viewMitra" class="view" hidden>
+  <section class="card table-card">
+    <div class="card-h wrap">
+      <h3>Mitra Terkontrak <span class="count" id="mitraCount"></span></h3>
+      <div class="filters"><input type="search" id="qMitra" placeholder="Cari mitra…"><select id="fIDD"><option value="">Semua status IDD</option><option value="sudah">Sudah IDD</option><option value="belum">Belum IDD</option></select></div>
+    </div>
+    <div class="table-wrap"><table id="tblMitra"><thead></thead><tbody></tbody></table></div>
+  </section>
+  </div>
+  <div id="viewRegulasi" class="view" hidden>
+  <section class="reg-wrap">
+    <div class="card reg-side">
+      <div class="card-h wrap"><h3>Sumber Regulasi</h3></div>
+      <p class="muted small" id="regStatus">Memuat…</p>
+      <div class="reg-actions">
+        <button class="btn primary sm" id="regSync"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12A9 9 0 0 1 18.5 5.8L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg>Sinkronkan Folder</button>
+        <label class="btn sm">Unggah<input type="file" id="regFile" accept=".pdf,.docx,.txt,.md" multiple hidden></label>
+        <button class="btn sm icon" id="regCfg" title="Pengaturan regulasi">⚙</button>
+        <button class="btn sm" id="regClear" title="Hapus semua">🗑</button>
+      </div>
+      <ul class="reg-docs" id="regDocs"></ul>
+    </div>
+    <div class="card reg-chat">
+      <div class="card-h"><h3>Tanya Regulasi Pengadaan</h3></div>
+      <div class="chat" id="regChat"></div>
+      <form class="chat-form" id="regForm"><input id="regQ" placeholder="Tulis pertanyaan, mis. batas nilai pengadaan langsung…" autocomplete="off"><button class="btn primary" type="submit">Kirim</button></form>
+    </div>
+  </section>
+  </div>
+  <footer>Data bersumber dari Google Drive · Dashboard menghitung ulang otomatis setiap sinkronisasi.</footer>
+</main>
+</div>
+
+<div class="modal" id="mDetail" hidden><div class="sheet"><button class="x" data-close>×</button><div id="detailBody"></div></div></div>
+
+<div class="modal" id="mSettings" hidden><div class="sheet narrow">
+  <button class="x" data-close>×</button>
+  <h2>Pengaturan Sinkronisasi</h2>
+  <p class="muted">Sinkronisasi membaca file langsung dari Google Drive lewat Drive API. File harus dibagikan <b>"Siapa saja yang memiliki link"</b> (Viewer) dan dibutuhkan <b>API Key</b> Google (Drive API aktif).</p>
+  <label>ID File Google Drive<input id="sFileId" spellcheck="false"></label>
+  <label>Google API Key<input id="sKey" placeholder="AIza…" spellcheck="false"></label>
+  <label class="row"><input type="checkbox" id="sAuto"> Sinkron otomatis setiap
+    <select id="sInterval"><option value="1">1 menit</option><option value="5" selected>5 menit</option><option value="15">15 menit</option><option value="60">60 menit</option></select></label>
+  <div class="row end"><button class="btn" id="sReset">Reset ke data awal</button><button class="btn primary" id="sSave">Simpan &amp; Sinkronkan</button></div>
+  <p class="muted small">Tanpa API Key, gunakan tombol <b>Unggah .xlsx</b> setelah mengunduh versi terbaru dari Drive.</p>
+</div></div>
+
+<div class="modal" id="mReg" hidden><div class="sheet narrow">
+  <button class="x" data-close>×</button>
+  <h2>Pengaturan Regulasi</h2>
+  <p class="muted">Folder Google Drive harus dibagikan <b>"Siapa saja yang memiliki link"</b> (Viewer). Sinkronisasi memakai <b>Google API Key</b> yang sama dengan pengaturan sinkron data (⚙ di atas).</p>
+  <label>ID / Link Folder Google Drive<input id="rFolder" spellcheck="false" placeholder="https://drive.google.com/drive/folders/..."></label>
+  <label>Gemini API Key (untuk jawaban naratif)<input id="rGemini" placeholder="AIza…" spellcheck="false"></label>
+  <label>Model Gemini<input id="rModel" spellcheck="false" placeholder="gemini-2.5-flash"></label>
+  <div class="row end"><button class="btn primary" id="rSave">Simpan</button></div>
+  <p class="muted small">Tanpa Gemini API Key, pertanyaan tetap dijawab dengan menampilkan kutipan pasal yang paling relevan. Dokumen (PDF, DOCX, TXT) dibaca dan disimpan di browser ini (IndexedDB).</p>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="snapshot.js"></script>
+<script src="app.js"></script>
+<script src="regulasi.js"></script>
+</body>
+</html>
+
+
+
+
+
+
