@@ -5,7 +5,7 @@
   const NEEDED = ['Terkontrak (SPK)', 'Mon. Nilai (SPK)', 'Dokumen (SPK)', 'Terkontrak (PJ)', 'Mon. Nilai (PJ)', 'Dokumen (PJ)', 'MITRA TERKONTRAK & IDD'];
   const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const PAL = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f472b6', '#22d3ee', '#818cf8', '#a3e635', '#fb923c'];
-  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1';
+  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1', LS_YEAR = 'pgd.year.v1';
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -19,8 +19,21 @@
   const short = n => { const a = Math.abs(n); if (a >= 1e12) return (n / 1e12).toFixed(2).replace('.', ',') + ' T'; if (a >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' M'; if (a >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + ' jt'; return Math.round(n).toLocaleString('id-ID'); };
   const pct = n => (n * 100).toFixed(2).replace('.', ',') + '%';
 
-  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', sortKey = 'tgl', sortDir = -1, timer = null, busy = false;
-  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: '', key: '', auto: false, interval: 5 }, JSON.parse(localStorage.getItem(LS_SET) || '{}'));
+  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', sortKey = 'tgl', sortDir = -1, timer = null, busy = false, curView = 'dash', curJenis = '';
+  const rawSet = JSON.parse(localStorage.getItem(LS_SET) || '{}');
+  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: '', key: '', auto: false, interval: 5 }, rawSet);
+  if (!Array.isArray(settings.years) || !settings.years.length) settings.years = ['2026', '2027'];
+  if (!settings.years.includes('2026')) settings.years.unshift('2026');
+  settings.files = Object.assign({ '2026': settings.fileId || DEFAULT_FILE_ID, '2027': '' }, settings.files || {});
+  if (!settings.files['2026']) settings.files['2026'] = DEFAULT_FILE_ID;
+  let activeYear = localStorage.getItem(LS_YEAR) || '2026';
+  if (!settings.years.includes(activeYear)) activeYear = '2026';
+  const dataKey = y => LS_DATA + '.' + y;
+  const yearFileId = y => (settings.files && settings.files[y] ? settings.files[y].trim() : '');
+  const hasYearData = y => {
+    try { const c = JSON.parse(localStorage.getItem(dataKey(y)) || 'null'); if (c && c.sheets) return true; } catch (e) { }
+    return y === '2026' && !!(window.SNAPSHOT && window.SNAPSHOT.sheets);
+  };
 
   /* ---------- data in/out ---------- */
   function gridFromRows(rows) {
@@ -43,17 +56,25 @@
     if (!sheets['Terkontrak (SPK)']) throw new Error('Sheet "Terkontrak (SPK)" tidak ditemukan — pastikan file benar.');
     return sheets;
   }
-  function loadInitial() {
-    try { const c = JSON.parse(localStorage.getItem(LS_DATA) || 'null'); if (c && c.sheets) return Object.assign(c, { origin: 'cache' }); } catch (e) { }
-    const s = window.SNAPSHOT; const sheets = {};
-    Object.keys(s.sheets).forEach(k => sheets[k] = gridFromRows(s.sheets[k]));
-    return { sheets, syncedAt: s.syncedAt, fileName: s.fileName, modifiedTime: null, origin: 'snapshot' };
+  function loadInitial(y = activeYear) {
+    try { const c = JSON.parse(localStorage.getItem(dataKey(y)) || 'null'); if (c && c.sheets) return Object.assign(c, { origin: 'cache', year: y }); } catch (e) { }
+    if (y === '2026' && window.SNAPSHOT && window.SNAPSHOT.sheets) {
+      const s = window.SNAPSHOT, sheets = {};
+      Object.keys(s.sheets).forEach(k => sheets[k] = gridFromRows(s.sheets[k]));
+      return { sheets, syncedAt: s.syncedAt, fileName: s.fileName, modifiedTime: null, origin: 'snapshot', year: '2026' };
+    }
+    return null;
   }
-  function applyData(d) {
+  function applyData(d, y = activeYear) {
     DATA = d;
-    try { localStorage.setItem(LS_DATA, JSON.stringify({ sheets: d.sheets, syncedAt: d.syncedAt, fileName: d.fileName, modifiedTime: d.modifiedTime })); } catch (e) { }
-    MODEL = buildModel(d.sheets);
+    if (d && d.sheets) {
+      try { localStorage.setItem(dataKey(y), JSON.stringify({ sheets: d.sheets, syncedAt: d.syncedAt, fileName: d.fileName, modifiedTime: d.modifiedTime })); } catch (e) { }
+      MODEL = buildModel(d.sheets);
+    } else {
+      MODEL = null;
+    }
     render();
+    renderYearNav();
   }
 
   /* ---------- model ---------- */
@@ -212,8 +233,15 @@
     $('#mDetail').hidden = false;
   }
   function render() {
-    $('#fileName').textContent = DATA.fileName || '—';
-    renderKPIs(); renderCharts(); fillFilters(); renderTable(); renderMitra(); setStatus(null);
+    const hy = $('#hdrYear'); if (hy) hy.textContent = activeYear;
+    document.title = `Dashboard Monitoring Pengadaan ${activeYear}`;
+    $('#fileName').textContent = (DATA && DATA.fileName) || `Belum ada data ${activeYear}`;
+    if (MODEL) {
+      renderKPIs(); renderCharts(); fillFilters(); renderTable(); renderMitra(); setStatus(null);
+    } else {
+      setStatus('', `Tahun ${activeYear} belum terhubung`);
+    }
+    updateViewVisibility();
   }
 
   /* ---------- sync ---------- */
@@ -239,32 +267,37 @@
   }
   async function syncDrive(manual) {
     if (busy) return;
+    const fid = yearFileId(activeYear);
+    if (!fid) {
+      if (manual) { toast(`ID File Google Drive untuk tahun ${activeYear} belum diisi.`); openSettings(); }
+      return;
+    }
     if (!settings.bridgeUrl && !settings.key) { if (manual) { toast('Isi URL Web App Apps Script dulu di Pengaturan, atau gunakan Unggah .xlsx'); openSettings(); } return; }
-    busy = true; $('#btnSync').classList.add('spin'); setStatus('', 'Menyinkronkan…');
+    busy = true; $('#btnSync').classList.add('spin'); setStatus('', `Menyinkronkan ${activeYear}…`);
     try {
       if (settings.bridgeUrl) {
-        const meta = await bridgeJson({ action: 'meta', id: settings.fileId });
-        if (DATA.modifiedTime && DATA.modifiedTime === meta.modifiedTime && DATA.origin !== 'snapshot') {
-          DATA.syncedAt = new Date().toISOString(); applyData(DATA); toast('Data sudah versi terbaru ✓'); return;
+        const meta = await bridgeJson({ action: 'meta', id: fid });
+        if (DATA && DATA.modifiedTime && DATA.modifiedTime === meta.modifiedTime && DATA.origin !== 'snapshot') {
+          DATA.syncedAt = new Date().toISOString(); applyData(DATA, activeYear); toast(`Data ${activeYear} sudah versi terbaru ✓`); return;
         }
-        const f = await bridgeJson({ action: 'file', id: settings.fileId });
+        const f = await bridgeJson({ action: 'file', id: fid });
         const wb = XLSX.read(b64ToBuf(f.base64), { type: 'array' });
-        applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: f.name || meta.name, modifiedTime: f.modifiedTime || meta.modifiedTime, origin: 'drive' });
-        toast('Sinkronisasi berhasil — data diperbarui ✓');
+        applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: f.name || meta.name, modifiedTime: f.modifiedTime || meta.modifiedTime, origin: 'drive', year: activeYear }, activeYear);
+        toast(`Sinkronisasi ${activeYear} berhasil — data diperbarui ✓`);
         return;
       }
-      const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(settings.fileId)}`;
+      const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}`;
       const mr = await fetch(`${base}?fields=name,modifiedTime&supportsAllDrives=true&key=${encodeURIComponent(settings.key)}`);
       if (!mr.ok) throw new Error(await apiError(mr));
       const meta = await mr.json();
-      if (DATA.modifiedTime && DATA.modifiedTime === meta.modifiedTime && DATA.origin !== 'snapshot') {
-        DATA.syncedAt = new Date().toISOString(); applyData(DATA); toast('Data sudah versi terbaru ✓'); return;
+      if (DATA && DATA.modifiedTime && DATA.modifiedTime === meta.modifiedTime && DATA.origin !== 'snapshot') {
+        DATA.syncedAt = new Date().toISOString(); applyData(DATA, activeYear); toast(`Data ${activeYear} sudah versi terbaru ✓`); return;
       }
       const fr = await fetch(`${base}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(settings.key)}`);
       if (!fr.ok) throw new Error(await apiError(fr));
       const wb = XLSX.read(await fr.arrayBuffer(), { type: 'array' });
-      applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: meta.name, modifiedTime: meta.modifiedTime, origin: 'drive' });
-      toast('Sinkronisasi berhasil — data diperbarui ✓');
+      applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: meta.name, modifiedTime: meta.modifiedTime, origin: 'drive', year: activeYear }, activeYear);
+      toast(`Sinkronisasi ${activeYear} berhasil — data diperbarui ✓`);
     } catch (e) { console.error(e); setStatus('err', 'Gagal sinkron'); toast('Gagal sinkron: ' + e.message); }
     finally { busy = false; $('#btnSync').classList.remove('spin'); if (DATA) { const s = $('#syncStatus'); if (!s.classList.contains('err')) setStatus('ok'); } }
   }
@@ -275,7 +308,20 @@
     return m || 'HTTP ' + r.status;
   }
   function setAuto() { clearInterval(timer); if (settings.auto && (settings.bridgeUrl || settings.key)) timer = setInterval(() => syncDrive(false), settings.interval * 60000); }
-  function openSettings() { $('#sBridge').value = settings.bridgeUrl || ''; $('#sFileId').value = settings.fileId; $('#sKey').value = settings.key; $('#sAuto').checked = settings.auto; $('#sInterval').value = settings.interval; $('#mSettings').hidden = false; }
+  function renderYearInputs() {
+    const box = $('#sYearFiles'); if (!box) return;
+    box.innerHTML = settings.years.map(y => `<div class="yr-row"><span class="tag">${esc(y)}</span><input data-yf="${esc(y)}" value="${esc(settings.files[y] || '')}" placeholder="ID / Link file Drive tahun ${esc(y)} (kosongkan jika belum ada)" spellcheck="false"></div>`).join('');
+  }
+  function addNextYear() {
+    const maxY = Math.max(...settings.years.map(y => parseInt(y, 10) || 2026));
+    const next = String(maxY + 1);
+    settings.years.push(next);
+    if (!(next in settings.files)) settings.files[next] = '';
+    localStorage.setItem(LS_SET, JSON.stringify(settings));
+    renderYearNav(); renderYearInputs();
+    toast(`Tahun ${next} ditambahkan`);
+  }
+  function openSettings() { $('#sBridge').value = settings.bridgeUrl || ''; renderYearInputs(); $('#sKey').value = settings.key; $('#sAuto').checked = settings.auto; $('#sInterval').value = settings.interval; $('#mSettings').hidden = false; }
 
   /* ---------- events ---------- */
   function csv() {
@@ -299,10 +345,13 @@
     $('#btnCsv').onclick = csv;
     $('#fileInput').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
-      try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: f.name, modifiedTime: null, origin: 'upload' }); toast('File dimuat: ' + f.name); }
+      try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: f.name, modifiedTime: null, origin: 'upload', year: activeYear }, activeYear); toast(`File tahun ${activeYear} dimuat: ` + f.name); }
       catch (err) { toast('Gagal membaca file: ' + err.message); }
       e.target.value = '';
     };
+    const ec = $('#btnEmptyCfg'); if (ec) ec.onclick = openSettings;
+    const eu = $('#btnEmptyUp'); if (eu) eu.onclick = () => $('#fileInput').click();
+    const ay = $('#sAddYear'); if (ay) ay.onclick = addNextYear;
     ['#q', '#fJenis', '#fBidang', '#fTW', '#fBulan'].forEach(s => $(s).addEventListener('input', renderTable));
     $('#tbl thead').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderTable(); };
     $('#tbl tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) showDetail(tr.dataset.id); };
@@ -312,10 +361,15 @@
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.hasAttribute('data-close')) m.hidden = true; }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.hidden = true); });
     $('#sSave').onclick = () => {
-      Object.assign(settings, { bridgeUrl: $('#sBridge').value.trim(), fileId: $('#sFileId').value.trim().replace(/^.*\/d\/([\w-]+).*$/, '$1') || DEFAULT_FILE_ID, key: $('#sKey').value.trim(), auto: $('#sAuto').checked, interval: +$('#sInterval').value });
-      localStorage.setItem(LS_SET, JSON.stringify(settings)); $('#mSettings').hidden = true; setAuto(); syncDrive(true);
+      const files = Object.assign({}, settings.files);
+      document.querySelectorAll('#sYearFiles input[data-yf]').forEach(inp => {
+        files[inp.dataset.yf] = inp.value.trim().replace(/^.*\/d\/([\w-]+).*$/, '$1');
+      });
+      Object.assign(settings, { bridgeUrl: $('#sBridge').value.trim(), files, fileId: files['2026'] || DEFAULT_FILE_ID, key: $('#sKey').value.trim(), auto: $('#sAuto').checked, interval: +$('#sInterval').value });
+      localStorage.setItem(LS_SET, JSON.stringify(settings)); $('#mSettings').hidden = true; setAuto(); renderYearNav();
+      if (yearFileId(activeYear)) syncDrive(true); else toast('Pengaturan disimpan');
     };
-    $('#sReset').onclick = () => { localStorage.removeItem(LS_DATA); location.reload(); };
+    $('#sReset').onclick = () => { localStorage.removeItem(dataKey(activeYear)); location.reload(); };
   }
 
   /* ---------- mitra terkontrak ---------- */
@@ -334,30 +388,85 @@
     $('#mitraCount').textContent = `${rows.length} dari ${total}`;
     $('#tblMitra tbody').innerHTML = rows.map(o => `<tr><td>${esc(o.nama)}</td><td>${o.spk}</td><td>${o.pj}</td><td>${o.jml}</td><td class="num">${rp(o.nilai)}</td><td>${o.idd ? `<span class="tag ok">${esc(o.idd)}</span>` : '<span class="tag" style="background:rgba(225,29,72,.12);color:#e11d48">Belum IDD</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:30px;text-align:center">Tidak ada data.</td></tr>';
   }
-  /* ---------- navigasi sidebar ---------- */
-  function showView(view, jenis) {
-    $('#viewDash').hidden = view !== 'dash'; $('#viewKontrak').hidden = view !== 'kontrak'; $('#viewMitra').hidden = view !== 'mitra'; $('#viewRegulasi').hidden = view !== 'regulasi';
-    $('#grpKontrak').classList.toggle('open', view === 'kontrak');
-    document.querySelectorAll('.side .nav').forEach(a => {
-      const v = a.dataset.view, on = v === view && (v === 'dash' || v === 'mitra' || v === 'regulasi' || (a.classList.contains('sub-i') ? (a.dataset.j || '') === (jenis || '') : false));
-      a.classList.toggle('on', on);
+  /* ---------- navigasi sidebar multi-tahun ---------- */
+  function updateViewVisibility() {
+    const isReg = curView === 'regulasi';
+    const empty = !isReg && !MODEL;
+    $('#viewEmpty').hidden = !empty;
+    $('#viewDash').hidden = empty || curView !== 'dash';
+    $('#viewKontrak').hidden = empty || curView !== 'kontrak';
+    $('#viewMitra').hidden = empty || curView !== 'mitra';
+    $('#viewRegulasi').hidden = !isReg;
+    if (empty) {
+      $('#emptyTitle').textContent = `Data Monitoring Tahun ${activeYear} Belum Tersedia`;
+      $('#emptyDesc').textContent = yearFileId(activeYear)
+        ? `File Google Drive tahun ${activeYear} sudah terhubung — klik Sinkronkan di kanan atas untuk memuat data.`
+        : `Menunggu file monitoring Google Drive tahun ${activeYear} dihubungkan. Setelah file monitoring terbaru tersedia, hubungkan ID/Link Google Drive di Pengaturan Sinkronisasi atau unggah file .xlsx secara manual.`;
+    }
+    document.querySelectorAll('.side .nav[data-view]').forEach(a => {
+      const match = a.dataset.view === 'regulasi'
+        ? curView === 'regulasi'
+        : (a.dataset.view === curView && a.dataset.year === activeYear);
+      a.classList.toggle('on', match);
     });
-    if (view === 'kontrak') { $('#fJenis').value = jenis || ''; renderTable(); }
-    else if (view === 'mitra') renderMitra();
-    else Object.values(charts).forEach(c => c.resize());
+  }
+  function renderYearNav() {
+    const box = $('#yearNav'); if (!box) return;
+    const openYrs = new Set([...box.querySelectorAll('.yr-group.open')].map(el => el.dataset.year));
+    openYrs.add(activeYear);
+    box.innerHTML = settings.years.map(y => {
+      const ok = hasYearData(y) || !!yearFileId(y);
+      const badge = ok ? '' : '<span class="yr-badge">Kosong</span>';
+      return `<div class="nav-group yr-group${openYrs.has(y) ? ' open' : ''}" data-year="${esc(y)}"><a href="#" class="nav sub-i yr-toggle" data-year="${esc(y)}"><span>${esc(y)}</span>${badge}<i class="chev">▾</i></a><div class="sub yr-sub"><a href="#" class="nav sub-i" data-year="${esc(y)}" data-view="dash"><span>📊</span>Dashboard</a><a href="#" class="nav sub-i" data-year="${esc(y)}" data-view="kontrak"><span>📑</span>Terkontrak</a><a href="#" class="nav sub-i" data-year="${esc(y)}" data-view="mitra"><span>🏢</span>Mitra Terkontrak</a></div></div>`;
+    }).join('') + `<button type="button" class="nav sub-i yr-add" id="btnAddYearSide">+ Tambah Tahun</button>`;
+    updateViewVisibility();
+  }
+  function selectYear(y) {
+    if (y === activeYear && DATA !== null) return;
+    activeYear = y;
+    localStorage.setItem(LS_YEAR, activeYear);
+    applyData(loadInitial(activeYear), activeYear);
+    if (!MODEL && yearFileId(activeYear) && (settings.bridgeUrl || settings.key)) syncDrive(false);
+  }
+  function showView(view, jenis, year) {
+    curView = view; curJenis = jenis || '';
+    if (view !== 'regulasi' && year && year !== activeYear) selectYear(year);
+    else updateViewVisibility();
+    if (MODEL) {
+      if (view === 'kontrak') { $('#fJenis').value = curJenis; renderTable(); }
+      else if (view === 'mitra') renderMitra();
+      else if (view === 'dash') Object.values(charts).forEach(c => c.resize());
+    }
     window.scrollTo(0, 0);
   }
   function bindNav() {
-    document.querySelectorAll('.side .nav').forEach(a => a.addEventListener('click', e => {
-      e.preventDefault(); showView(a.dataset.view, a.dataset.j || '');
-    }));
+    renderYearNav();
+    const bt = $('#btnTahun');
+    if (bt) bt.onclick = e => { e.preventDefault(); $('#grpTahun').classList.toggle('open'); };
+    $('#side nav').addEventListener('click', e => {
+      const addBtn = e.target.closest('#btnAddYearSide');
+      if (addBtn) { e.preventDefault(); addNextYear(); return; }
+      const yTog = e.target.closest('.yr-toggle');
+      if (yTog) {
+        e.preventDefault();
+        const grp = yTog.closest('.yr-group');
+        const wasOpen = grp.classList.contains('open');
+        grp.classList.toggle('open', !wasOpen);
+        if (!wasOpen) showView(curView === 'regulasi' ? 'dash' : curView, '', yTog.dataset.year);
+        return;
+      }
+      const a = e.target.closest('a.nav[data-view]');
+      if (!a) return;
+      e.preventDefault();
+      showView(a.dataset.view, a.dataset.j || '', a.dataset.year || activeYear);
+    });
     $('#qMitra').addEventListener('input', renderMitra); $('#fIDD').addEventListener('input', renderMitra);
     $('#tblMitra thead').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; mDir = mSort === k ? -mDir : (k === 'nama' || k === 'idd' ? 1 : -1); mSort = k; renderMitra(); };
-    showView('dash');
+    showView('dash', '', activeYear);
   }
   window.addEventListener('DOMContentLoaded', () => {
-    bind(); bindNav(); applyData(loadInitial()); setAuto();
-    if (settings.bridgeUrl || settings.key) syncDrive(false);
+    bind(); bindNav(); applyData(loadInitial(activeYear), activeYear); setAuto();
+    if (yearFileId(activeYear) && (settings.bridgeUrl || settings.key)) syncDrive(false);
   });
 })();
 

@@ -11,14 +11,14 @@
 </head>
 <body>
 <div class="bg-glow g1"></div><div class="bg-glow g2"></div>
-<aside class="side" id="side"><div class="side-brand"><div class="logo"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 5-5"/></svg></div><b>Pengadaan</b></div><nav><a href="#" class="nav" data-view="dash"><span>📊</span>Dashboard</a><div class="nav-group" id="grpKontrak"><a href="#" class="nav has-sub" data-view="kontrak" data-j=""><span>📑</span>Terkontrak<i class="chev">▾</i></a><div class="sub"><a href="#" class="nav sub-i" data-view="kontrak" data-j="">Semua Kontrak</a><a href="#" class="nav sub-i" data-view="kontrak" data-j="SPK">SPK</a><a href="#" class="nav sub-i" data-view="kontrak" data-j="PJ">PJ</a></div></div><a href="#" class="nav" data-view="mitra" data-j=""><span>🏢</span>Mitra Terkontrak</a><a href="#" class="nav" data-view="regulasi" data-j=""><span>📚</span>Regulasi</a></nav><button type="button" class="side-out" id="btnKeluar" title="Keluar dari dashboard"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Keluar</button></aside>
+<aside class="side" id="side"><div class="side-brand"><div class="logo"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 5-5"/></svg></div><b>Pengadaan</b></div><nav><div class="nav-group open" id="grpTahun"><a href="#" class="nav has-sub" id="btnTahun"><span>📅</span>Tahun<i class="chev">▾</i></a><div class="sub" id="yearNav"></div></div><a href="#" class="nav" data-view="regulasi"><span>📚</span>Regulasi</a></nav><button type="button" class="side-out" id="btnKeluar" title="Keluar dari dashboard"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Keluar</button></aside>
 <div class="shell">
 
 <header class="topbar">
   <div class="brand">
     <div class="logo"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 5-5"/></svg></div>
     <div>
-      <h1>Monitoring Pengadaan <span class="grad">2026</span></h1>
+      <h1>Monitoring Pengadaan <span class="grad" id="hdrYear">2026</span></h1>
       <p>PT PLN (Persero) UP3 Berau &middot; <span id="fileName">—</span></p>
     </div>
   </div>
@@ -37,6 +37,17 @@
 </header>
 
 <main>
+  <div id="viewEmpty" class="view" hidden>
+    <section class="card empty-year">
+      <div class="empty-ic">📅</div>
+      <h2 id="emptyTitle">Data Monitoring Tahun 2027 Belum Tersedia</h2>
+      <p class="muted" id="emptyDesc">Menunggu file monitoring Google Drive tahun 2027 dihubungkan. Setelah file monitoring terbaru tersedia, hubungkan ID/Link Google Drive di Pengaturan Sinkronisasi atau unggah file .xlsx secara manual.</p>
+      <div class="row" style="justify-content:center;gap:10px;margin-top:8px">
+        <button class="btn primary" id="btnEmptyCfg">⚙ Hubungkan Google Drive</button>
+        <button class="btn" id="btnEmptyUp">Unggah .xlsx</button>
+      </div>
+    </section>
+  </div>
   <div id="viewDash" class="view">
   <section class="kpis" id="kpis"></section>
 
@@ -130,7 +141,8 @@
   <h2>Pengaturan Sinkronisasi</h2>
   <p class="muted">Sinkronisasi otomatis membaca file langsung dari Google Drive melalui <b>Web App Google Apps Script</b> (tanpa API Key Drive &amp; tanpa login ulang). Cukup tempel URL Web App Apps Script Anda di bawah.</p>
   <label>URL Web App Apps Script (Disarankan)<input id="sBridge" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false"></label>
-  <label>ID File Google Drive<input id="sFileId" spellcheck="false"></label>
+  <div class="yr-cfg-h"><span>ID / Link File Google Drive per Tahun</span><button type="button" class="btn sm" id="sAddYear">+ Tambah Tahun</button></div>
+  <div id="sYearFiles" class="yr-cfg-list"></div>
   <label>Google API Key (opsional / lama)<input id="sKey" placeholder="Kosongkan jika pakai Apps Script" spellcheck="false"></label>
   <label class="row"><input type="checkbox" id="sAuto"> Sinkron otomatis setiap
     <select id="sInterval"><option value="1">1 menit</option><option value="5" selected>5 menit</option><option value="15">15 menit</option><option value="60">60 menit</option></select></label>

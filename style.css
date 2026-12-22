@@ -198,3 +198,24 @@ html.dark .chat-form textarea{background:rgba(255,255,255,.05);color:var(--tx)}
 html.dark .verdict.ok{background:rgba(52,211,153,.18);color:#34d399}
 html.dark .verdict.warn{background:rgba(251,191,36,.18);color:#fbbf24}
 html.dark .verdict.err{background:rgba(251,113,133,.18);color:#fb7185}
+
+/* ===== Sidebar Multi-Tahun & Empty State ===== */
+.side nav{flex:1;overflow-y:auto;padding-right:2px}
+.nav-group.open>.nav>.chev{transform:rotate(180deg)}
+.nav-group.open>.sub{display:flex}
+.nav-group:not(.open)>.sub{display:none}
+.nav-group:not(.open)>.nav>.chev{transform:none}
+.yr-sub{margin-left:12px;padding-left:8px}
+.yr-toggle{font-weight:700 !important}
+.yr-badge{font-size:10.5px;padding:1px 6px;border-radius:99px;background:rgba(100,116,139,.15);color:var(--mut);font-weight:600}
+.yr-add{border:1px dashed var(--bd);background:transparent;width:100%;cursor:pointer;justify-content:center;color:var(--mut);margin-top:4px}
+.yr-add:hover{border-color:var(--a);color:var(--a)}
+.empty-year{text-align:center;padding:56px 24px;max-width:560px;margin:32px auto;display:flex;flex-direction:column;align-items:center;gap:10px}
+.empty-ic{font-size:44px;line-height:1}
+.empty-year h2{margin:4px 0 0;font-size:20px}
+.empty-year p{max-width:440px;line-height:1.6}
+.yr-cfg-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--mut)}
+.yr-cfg-list{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.yr-row{display:flex;align-items:center;gap:8px}
+.yr-row .tag{min-width:52px;text-align:center}
+.yr-row input{flex:1;min-width:0}
