@@ -20,7 +20,7 @@
   const pct = n => (n * 100).toFixed(2).replace('.', ',') + '%';
 
   let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', sortKey = 'tgl', sortDir = -1, timer = null, busy = false;
-  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, key: '', auto: false, interval: 5 }, JSON.parse(localStorage.getItem(LS_SET) || '{}'));
+  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: '', key: '', auto: false, interval: 5 }, JSON.parse(localStorage.getItem(LS_SET) || '{}'));
 
   /* ---------- data in/out ---------- */
   function gridFromRows(rows) {
@@ -224,11 +224,35 @@
     $('#syncText').textContent = msg || `Terakhir: ${when} · ${src}`;
   }
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3800); }
+  function b64ToBuf(b64) {
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u.buffer;
+  }
+  async function bridgeJson(params) {
+    const sep = settings.bridgeUrl.includes('?') ? '&' : '?';
+    const r = await fetch(settings.bridgeUrl + sep + new URLSearchParams(params));
+    if (!r.ok) throw new Error('Apps Script HTTP ' + r.status);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Apps Script mengembalikan error');
+    return j;
+  }
   async function syncDrive(manual) {
     if (busy) return;
-    if (!settings.key) { if (manual) { toast('Isi API Key dulu di Pengaturan, atau gunakan Unggah .xlsx'); openSettings(); } return; }
+    if (!settings.bridgeUrl && !settings.key) { if (manual) { toast('Isi URL Web App Apps Script dulu di Pengaturan, atau gunakan Unggah .xlsx'); openSettings(); } return; }
     busy = true; $('#btnSync').classList.add('spin'); setStatus('', 'Menyinkronkan…');
     try {
+      if (settings.bridgeUrl) {
+        const meta = await bridgeJson({ action: 'meta', id: settings.fileId });
+        if (DATA.modifiedTime && DATA.modifiedTime === meta.modifiedTime && DATA.origin !== 'snapshot') {
+          DATA.syncedAt = new Date().toISOString(); applyData(DATA); toast('Data sudah versi terbaru ✓'); return;
+        }
+        const f = await bridgeJson({ action: 'file', id: settings.fileId });
+        const wb = XLSX.read(b64ToBuf(f.base64), { type: 'array' });
+        applyData({ sheets: extractWorkbook(wb), syncedAt: new Date().toISOString(), fileName: f.name || meta.name, modifiedTime: f.modifiedTime || meta.modifiedTime, origin: 'drive' });
+        toast('Sinkronisasi berhasil — data diperbarui ✓');
+        return;
+      }
       const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(settings.fileId)}`;
       const mr = await fetch(`${base}?fields=name,modifiedTime&supportsAllDrives=true&key=${encodeURIComponent(settings.key)}`);
       if (!mr.ok) throw new Error(await apiError(mr));
@@ -250,8 +274,8 @@
     if (r.status === 403 || r.status === 400) return (m || 'Akses ditolak') + ' — cek API Key & Drive API aktif.';
     return m || 'HTTP ' + r.status;
   }
-  function setAuto() { clearInterval(timer); if (settings.auto && settings.key) timer = setInterval(() => syncDrive(false), settings.interval * 60000); }
-  function openSettings() { $('#sFileId').value = settings.fileId; $('#sKey').value = settings.key; $('#sAuto').checked = settings.auto; $('#sInterval').value = settings.interval; $('#mSettings').hidden = false; }
+  function setAuto() { clearInterval(timer); if (settings.auto && (settings.bridgeUrl || settings.key)) timer = setInterval(() => syncDrive(false), settings.interval * 60000); }
+  function openSettings() { $('#sBridge').value = settings.bridgeUrl || ''; $('#sFileId').value = settings.fileId; $('#sKey').value = settings.key; $('#sAuto').checked = settings.auto; $('#sInterval').value = settings.interval; $('#mSettings').hidden = false; }
 
   /* ---------- events ---------- */
   function csv() {
@@ -288,7 +312,7 @@
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.hasAttribute('data-close')) m.hidden = true; }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.hidden = true); });
     $('#sSave').onclick = () => {
-      Object.assign(settings, { fileId: $('#sFileId').value.trim() || DEFAULT_FILE_ID, key: $('#sKey').value.trim(), auto: $('#sAuto').checked, interval: +$('#sInterval').value });
+      Object.assign(settings, { bridgeUrl: $('#sBridge').value.trim(), fileId: $('#sFileId').value.trim().replace(/^.*\/d\/([\w-]+).*$/, '$1') || DEFAULT_FILE_ID, key: $('#sKey').value.trim(), auto: $('#sAuto').checked, interval: +$('#sInterval').value });
       localStorage.setItem(LS_SET, JSON.stringify(settings)); $('#mSettings').hidden = true; setAuto(); syncDrive(true);
     };
     $('#sReset').onclick = () => { localStorage.removeItem(LS_DATA); location.reload(); };
@@ -333,7 +357,7 @@
   }
   window.addEventListener('DOMContentLoaded', () => {
     bind(); bindNav(); applyData(loadInitial()); setAuto();
-    if (settings.key) syncDrive(false);
+    if (settings.bridgeUrl || settings.key) syncDrive(false);
   });
 })();
 

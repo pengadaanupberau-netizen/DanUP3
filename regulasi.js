@@ -5,7 +5,9 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const LS = 'pgd.reg.settings.v1', LS_MAIN = 'pgd.settings.v1';
   const cfg = Object.assign({ folderId: '', geminiKey: '', model: 'gemini-2.5-flash', mode: 'telaah' }, JSON.parse(localStorage.getItem(LS) || '{}'));
-  const driveKey = () => { try { return JSON.parse(localStorage.getItem(LS_MAIN) || '{}').key || ''; } catch (e) { return ''; } };
+  const mainCfg = () => { try { return JSON.parse(localStorage.getItem(LS_MAIN) || '{}'); } catch (e) { return {}; } };
+  const driveKey = () => mainCfg().key || '';
+  const bridgeUrl = () => (mainCfg().bridgeUrl || '').trim();
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
   const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
   const MAMMOTH = 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';
@@ -161,7 +163,16 @@
     return out;
   }
 
-  /* ---------- Google Drive ---------- */
+  /* ---------- Google Drive (via Apps Script Web App / Drive API) ---------- */
+  function b64ToBuf(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+  async function bridgeJson(url, params) {
+    const sep = url.includes('?') ? '&' : '?';
+    const r = await fetch(url + sep + new URLSearchParams(params));
+    if (!r.ok) throw new Error('Apps Script HTTP ' + r.status);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Apps Script mengembalikan error');
+    return j;
+  }
   async function driveJson(url) { const r = await fetch(url); if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } throw new Error((r.status === 404 ? 'Folder tidak ditemukan / belum dibagikan "Siapa saja dengan link". ' : '') + (m || 'HTTP ' + r.status)); } return r.json(); }
   async function listFolder(id, key, depth = 0, path = '') {
     let files = [], token = '';
@@ -177,7 +188,12 @@
     }
     return out;
   }
-  async function downloadFile(f, key) {
+  async function downloadFile(f, key, bridge) {
+    if (bridge) {
+      const j = await bridgeJson(bridge, { action: 'file', id: f.id });
+      const buf = j.text != null ? new TextEncoder().encode(j.text).buffer : b64ToBuf(j.base64);
+      return { buf, name: j.name || f.name };
+    }
     const base = `https://www.googleapis.com/drive/v3/files/${f.id}`;
     const isGDoc = f.mimeType === 'application/vnd.google-apps.document';
     const url = isGDoc ? `${base}/export?mimeType=text/plain&key=${encodeURIComponent(key)}` : `${base}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(key)}`;
@@ -186,12 +202,13 @@
   }
   async function syncFolder() {
     if (busy) return;
-    const key = driveKey(), id = cfg.folderId.trim();
-    if (!id || !key) { toast('Isi ID folder & Google API Key (Pengaturan ⚙ utama) dulu'); openCfg(); return; }
+    const bridge = bridgeUrl(), key = driveKey(), id = cfg.folderId.trim();
+    if (!id || (!bridge && !key)) { toast('Isi ID Folder di sini & URL Apps Script di Pengaturan ⚙ utama dulu'); openCfg(); return; }
     busy = true; setBusy(true);
     try {
       status('Membaca isi folder…');
-      const files = (await listFolder(id, key)).filter(f => supported(f.name) || f.mimeType === 'application/vnd.google-apps.document');
+      const rawFiles = bridge ? (await bridgeJson(bridge, { action: 'list', id })).files : await listFolder(id, key);
+      const files = rawFiles.filter(f => supported(f.name) || f.mimeType === 'application/vnd.google-apps.document');
       const have = new Map(DOCS.map(d => [d.id, d]));
       let n = 0, fail = [];
       for (const f of files) {
@@ -199,9 +216,9 @@
         if (old && old.modified === f.modifiedTime && old.v === 2) continue;
         status(`Mempelajari ${++n}: ${f.name}…`);
         try {
-          const { buf, name } = await downloadFile(f, key);
+          const { buf, name } = await downloadFile(f, key, bridge);
           const chunks = await extract(name, buf);
-          await dbPut({ id: 'drive:' + f.id, name: f.path, modified: f.modifiedTime, source: 'drive', v: 2, chunks, at: Date.now() });
+          await dbPut({ id: 'drive:' + f.id, name: f.path || f.name, modified: f.modifiedTime, source: 'drive', v: 2, chunks, at: Date.now() });
         } catch (e) { console.error(e); fail.push(f.name + ' (' + e.message + ')'); }
       }
       const ids = new Set(files.map(f => 'drive:' + f.id));

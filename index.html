@@ -128,19 +128,20 @@
 <div class="modal" id="mSettings" hidden><div class="sheet narrow">
   <button class="x" data-close>×</button>
   <h2>Pengaturan Sinkronisasi</h2>
-  <p class="muted">Sinkronisasi membaca file langsung dari Google Drive lewat Drive API. File harus dibagikan <b>"Siapa saja yang memiliki link"</b> (Viewer) dan dibutuhkan <b>API Key</b> Google (Drive API aktif).</p>
+  <p class="muted">Sinkronisasi otomatis membaca file langsung dari Google Drive melalui <b>Web App Google Apps Script</b> (tanpa API Key Drive &amp; tanpa login ulang). Cukup tempel URL Web App Apps Script Anda di bawah.</p>
+  <label>URL Web App Apps Script (Disarankan)<input id="sBridge" placeholder="https://script.google.com/macros/s/.../exec" spellcheck="false"></label>
   <label>ID File Google Drive<input id="sFileId" spellcheck="false"></label>
-  <label>Google API Key<input id="sKey" placeholder="AIza…" spellcheck="false"></label>
+  <label>Google API Key (opsional / lama)<input id="sKey" placeholder="Kosongkan jika pakai Apps Script" spellcheck="false"></label>
   <label class="row"><input type="checkbox" id="sAuto"> Sinkron otomatis setiap
     <select id="sInterval"><option value="1">1 menit</option><option value="5" selected>5 menit</option><option value="15">15 menit</option><option value="60">60 menit</option></select></label>
   <div class="row end"><button class="btn" id="sReset">Reset ke data awal</button><button class="btn primary" id="sSave">Simpan &amp; Sinkronkan</button></div>
-  <p class="muted small">Tanpa API Key, gunakan tombol <b>Unggah .xlsx</b> setelah mengunduh versi terbaru dari Drive.</p>
+  <p class="muted small">URL Apps Script ini otomatis dipakai juga oleh menu <b>Regulasi</b> untuk sinkronisasi folder Drive. Tanpa Apps Script, gunakan tombol <b>Unggah .xlsx</b>.</p>
 </div></div>
 
 <div class="modal" id="mReg" hidden><div class="sheet narrow">
   <button class="x" data-close>×</button>
   <h2>Pengaturan Regulasi</h2>
-  <p class="muted">Folder Google Drive harus dibagikan <b>"Siapa saja yang memiliki link"</b> (Viewer). Sinkronisasi memakai <b>Google API Key</b> yang sama dengan pengaturan sinkron data (⚙ di atas).</p>
+  <p class="muted">Sinkronisasi folder Google Drive memakai <b>URL Web App Apps Script</b> dari pengaturan sinkron utama (⚙ di pojok kanan atas). Untuk analisis &amp; telaah AI, isi <b>Gemini API Key</b> dari aistudio.google.com/apikey.</p>
   <label>ID / Link Folder Google Drive<input id="rFolder" spellcheck="false" placeholder="https://drive.google.com/drive/folders/..."></label>
   <label>Gemini API Key (untuk jawaban naratif)<input id="rGemini" placeholder="AIza…" spellcheck="false"></label>
   <label>Model Gemini<input id="rModel" spellcheck="false" placeholder="gemini-2.5-flash"></label>
