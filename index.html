@@ -101,9 +101,21 @@
       <ul class="reg-docs" id="regDocs"></ul>
     </div>
     <div class="card reg-chat">
-      <div class="card-h"><h3>Tanya Regulasi Pengadaan</h3></div>
+      <div class="card-h wrap">
+        <h3>Tanya &amp; Telaah Regulasi</h3>
+        <div class="reg-tools">
+          <div class="seg" id="segRegMode"><button class="on" data-m="telaah">Telaah Kasus</button><button data-m="qa">Tanya Cepat</button></div>
+          <button class="btn sm" id="regReset" title="Mulai obrolan baru">Obrolan Baru</button>
+        </div>
+      </div>
       <div class="chat" id="regChat"></div>
-      <form class="chat-form" id="regForm"><input id="regQ" placeholder="Tulis pertanyaan, mis. batas nilai pengadaan langsung…" autocomplete="off"><button class="btn primary" type="submit">Kirim</button></form>
+      <div class="reg-chips" id="regChips">
+        <button type="button" class="chip">Telaah batas nilai pengadaan langsung</button>
+        <button type="button" class="chip">Syarat penunjukan langsung</button>
+        <button type="button" class="chip">Ketentuan adendum / perubahan kontrak</button>
+        <button type="button" class="chip">Kewajiban IDD mitra</button>
+      </div>
+      <form class="chat-form" id="regForm"><textarea id="regQ" rows="1" placeholder="Tulis pertanyaan atau tempel uraian kasus pengadaan untuk ditelaah… (Enter kirim, Shift+Enter baris baru)" autocomplete="off"></textarea><button class="btn primary" type="submit">Kirim</button></form>
     </div>
   </section>
   </div>

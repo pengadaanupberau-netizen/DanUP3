@@ -1,16 +1,16 @@
-﻿/* Menu Regulasi — sinkron folder Google Drive, indeks lokal (BM25) & tanya-jawab (Gemini) */
+﻿/* Menu Regulasi — sinkron folder Google Drive, indeks lokal per Pasal (BM25 + sinonim) & penelaah AI (Gemini) */
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const LS = 'pgd.reg.settings.v1', LS_MAIN = 'pgd.settings.v1';
-  const cfg = Object.assign({ folderId: '', geminiKey: '', model: 'gemini-2.5-flash' }, JSON.parse(localStorage.getItem(LS) || '{}'));
+  const cfg = Object.assign({ folderId: '', geminiKey: '', model: 'gemini-2.5-flash', mode: 'telaah' }, JSON.parse(localStorage.getItem(LS) || '{}'));
   const driveKey = () => { try { return JSON.parse(localStorage.getItem(LS_MAIN) || '{}').key || ''; } catch (e) { return ''; } };
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
   const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
   const MAMMOTH = 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';
 
-  let DOCS = [], INDEX = null, busy = false;
+  let DOCS = [], INDEX = null, HISTORY = [], busy = false;
 
   /* ---------- IndexedDB ---------- */
   let dbp = null;
@@ -35,51 +35,130 @@
     }
   }
 
-  /* ---------- ekstraksi teks → potongan ---------- */
-  function chunkText(text, page) {
-    const out = [], clean = text.replace(/\s+/g, ' ').trim(), SZ = 1000, OV = 150;
+  /* ---------- ekstraksi teks sadar struktur BAB/Pasal ---------- */
+  const RE_BAB = /^\s*(BAB\s+[IVXLC0-9]+(?:\s*[:\-–.]?\s*.{0,80})?)$/i;
+  const RE_PASAL = /^\s*((?:Pasal|Bagian\s+(?:Kesatu|Kedua|Ketiga|Keempat|Kelima|Keenam|Ketujuh|Kedelapan|Kesembilan|Kesepuluh|\d+)|LAMPIRAN)\s*[0-9A-Za-z.\-]*)$/i;
+  function pushChunks(out, text, page, heading) {
+    const clean = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    if (clean.length <= 30) return;
+    const SZ = 1400, OV = 200;
+    if (clean.length <= SZ) { out.push({ p: page, h: heading || '', t: clean }); return; }
     for (let i = 0; i < clean.length;) {
       let end = Math.min(i + SZ, clean.length);
-      if (end < clean.length) { const sp = clean.lastIndexOf(' ', end); if (sp > i + SZ * 0.6) end = sp; }
-      const t = clean.slice(i, end).trim(); if (t.length > 30) out.push({ p: page, t });
-      if (end >= clean.length) break; i = end - OV;
+      if (end < clean.length) {
+        let cut = clean.lastIndexOf('\n', end);
+        if (cut < i + SZ * 0.55) cut = clean.lastIndexOf('. ', end);
+        if (cut < i + SZ * 0.55) cut = clean.lastIndexOf(' ', end);
+        if (cut > i + SZ * 0.55) end = cut + 1;
+      }
+      const t = clean.slice(i, end).trim();
+      if (t.length > 30) out.push({ p: page, h: heading || '', t });
+      if (end >= clean.length) break;
+      i = Math.max(i + 1, end - OV);
     }
+  }
+  function chunkPages(pages) {
+    const out = [];
+    let curBab = '', curPasal = '', buf = '', bufPage = 0, bufHead = '';
+    const flush = () => { if (buf.trim()) pushChunks(out, buf, bufPage, bufHead); buf = ''; };
+    const head = () => [curBab, curPasal].filter(Boolean).join(' · ');
+    for (const pg of pages) {
+      const lines = pg.text.replace(/\r\n?/g, '\n').split('\n');
+      for (const raw of lines) {
+        const line = raw.replace(/\s+/g, ' ').trim();
+        if (!line) { if (buf) buf += '\n'; continue; }
+        const mBab = line.match(RE_BAB);
+        const mPasal = !mBab && line.match(RE_PASAL);
+        if (mBab) {
+          flush(); curBab = mBab[1].slice(0, 70); curPasal = ''; bufPage = pg.p; bufHead = head(); buf = line + '\n';
+        } else if (mPasal) {
+          flush(); curPasal = mPasal[1].slice(0, 50); bufPage = pg.p; bufHead = head(); buf = line + '\n';
+        } else {
+          if (!buf) { bufPage = pg.p; bufHead = head(); }
+          buf += line + '\n';
+          if (buf.length > 2600) { flush(); bufPage = pg.p; bufHead = head(); }
+        }
+      }
+    }
+    flush();
     return out;
   }
   async function extract(name, buf) {
     const ext = (name.split('.').pop() || '').toLowerCase();
     if (ext === 'pdf') {
       await ensurePdf();
-      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise, chunks = [];
+      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise, pages = [];
       for (let p = 1; p <= pdf.numPages; p++) {
         const pg = await pdf.getPage(p), c = await pg.getTextContent();
-        chunks.push(...chunkText(c.items.map(i => i.str).join(' '), p));
+        const text = c.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('');
+        pages.push({ p, text });
       }
-      return chunks;
+      return chunkPages(pages);
     }
-    if (ext === 'docx') { await loadScript(MAMMOTH); const r = await window.mammoth.extractRawText({ arrayBuffer: buf }); return chunkText(r.value, 0); }
-    if (['txt', 'md', 'csv'].includes(ext)) return chunkText(new TextDecoder('utf-8').decode(buf), 0);
+    if (ext === 'docx') { await loadScript(MAMMOTH); const r = await window.mammoth.extractRawText({ arrayBuffer: buf }); return chunkPages([{ p: 0, text: r.value }]); }
+    if (['txt', 'md', 'csv'].includes(ext)) return chunkPages([{ p: 0, text: new TextDecoder('utf-8').decode(buf) }]);
     throw new Error('Format tidak didukung: ' + name);
   }
   const supported = n => /\.(pdf|docx|txt|md)$/i.test(n);
 
-  /* ---------- pencarian BM25 ---------- */
-  const STOP = new Set('yang dan di ke dari untuk pada dengan atau adalah ini itu dalam sebagai oleh juga tidak dapat akan telah ada serta bagi para suatu apa bagaimana berapa kapan siapa mengapa kenapa apakah saya kami kita dalam ke the of'.split(' '));
+  /* ---------- pencarian BM25 + sinonim pengadaan + bobot judul Pasal ---------- */
+  const STOP = new Set('yang dan di ke dari untuk pada dengan atau adalah ini itu dalam sebagai oleh juga tidak dapat akan telah ada serta bagi para suatu apa bagaimana berapa kapan siapa mengapa kenapa apakah saya kami kita the of jika bila kalau misal misalnya tolong coba jelaskan telaah cek'.split(' '));
+  const SYN_GROUPS = [
+    ['batas', 'ambang', 'pagu', 'plafon', 'maksimal', 'maksimum', 'nilai'],
+    ['adendum', 'addendum', 'amandemen', 'perubahan', 'cco', 'variasi'],
+    ['penyedia', 'vendor', 'mitra', 'rekanan', 'kontraktor'],
+    ['tender', 'lelang', 'pelelangan', 'seleksi', 'kompetisi'],
+    ['penunjukan', 'pl', 'darurat', 'tunggal'],
+    ['sanksi', 'denda', 'blacklist', 'hitam', 'wanprestasi', 'keterlambatan'],
+    ['idd', 'integritas', 'tuntas', 'diligence', 'kepatuhan'],
+    ['hps', 'hpe', 'oe', 'perkiraan', 'rab'],
+    ['spk', 'kontrak', 'perjanjian', 'pj', 'khs'],
+    ['jaminan', 'garansi', 'pelaksanaan', 'penawaran', 'uang', 'muka'],
+    ['evaluasi', 'klarifikasi', 'negosiasi', 'kualifikasi', 'pembuktian']
+  ];
+  const SYN = new Map();
+  SYN_GROUPS.forEach(g => g.forEach(w => SYN.set(w, g.filter(x => x !== w))));
+
   const tok = s => (s.toLowerCase().match(/[a-z0-9]+/g) || []).map(w => w.replace(/(nya|lah|kah)$/, '')).filter(w => w.length > 1 && !STOP.has(w));
   function buildIndex() {
-    const items = []; DOCS.forEach(d => d.chunks.forEach((c, i) => { const t = tok(c.t), tf = new Map(); t.forEach(w => tf.set(w, (tf.get(w) || 0) + 1)); items.push({ doc: d, c, i, tf, len: t.length }); }));
+    const items = [];
+    DOCS.forEach(d => d.chunks.forEach((c, i) => {
+      const t = tok(c.t), ht = tok((c.h || '') + ' ' + d.name), tf = new Map();
+      t.forEach(w => tf.set(w, (tf.get(w) || 0) + 1));
+      ht.forEach(w => tf.set(w, (tf.get(w) || 0) + 1.5));
+      items.push({ doc: d, c, i, tf, len: t.length + ht.length });
+    }));
     const df = new Map(); items.forEach(x => x.tf.forEach((_, w) => df.set(w, (df.get(w) || 0) + 1)));
     INDEX = { items, df, avg: items.reduce((s, x) => s + x.len, 0) / (items.length || 1) };
   }
-  function search(q, k = 6) {
+  function search(q, k = 10) {
     if (!INDEX || !INDEX.items.length) return [];
-    const qt = [...new Set(tok(q))], N = INDEX.items.length, k1 = 1.4, b = 0.75;
+    const base = [...new Set(tok(q))];
+    const weights = new Map();
+    base.forEach(w => {
+      weights.set(w, 1);
+      (SYN.get(w) || []).forEach(sw => { if (!weights.has(sw)) weights.set(sw, 0.45); });
+    });
+    const N = INDEX.items.length, k1 = 1.4, b = 0.75;
     const scored = INDEX.items.map(x => {
       let s = 0;
-      qt.forEach(w => { const f = x.tf.get(w); if (!f) return; const n = INDEX.df.get(w), idf = Math.log(1 + (N - n + 0.5) / (n + 0.5)); s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * x.len / INDEX.avg)); });
+      weights.forEach((wt, w) => {
+        const f = x.tf.get(w); if (!f) return;
+        const n = INDEX.df.get(w), idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+        s += wt * idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * x.len / INDEX.avg));
+      });
       return { x, s };
     }).filter(r => r.s > 0).sort((a, b2) => b2.s - a.s);
-    return scored.slice(0, k).map(r => r.x);
+    const maxPerDoc = DOCS.length >= 3 ? 4 : k;
+    const out = [], cnt = new Map();
+    for (const r of scored) {
+      const n = cnt.get(r.x.doc.id) || 0;
+      if (n >= maxPerDoc) continue;
+      cnt.set(r.x.doc.id, n + 1);
+      out.push(r.x);
+      if (out.length >= k) break;
+    }
+    return out;
   }
 
   /* ---------- Google Drive ---------- */
@@ -117,12 +196,12 @@
       let n = 0, fail = [];
       for (const f of files) {
         const old = have.get('drive:' + f.id);
-        if (old && old.modified === f.modifiedTime) continue;
+        if (old && old.modified === f.modifiedTime && old.v === 2) continue;
         status(`Mempelajari ${++n}: ${f.name}…`);
         try {
           const { buf, name } = await downloadFile(f, key);
           const chunks = await extract(name, buf);
-          await dbPut({ id: 'drive:' + f.id, name: f.path, modified: f.modifiedTime, source: 'drive', chunks, at: Date.now() });
+          await dbPut({ id: 'drive:' + f.id, name: f.path, modified: f.modifiedTime, source: 'drive', v: 2, chunks, at: Date.now() });
         } catch (e) { console.error(e); fail.push(f.name + ' (' + e.message + ')'); }
       }
       const ids = new Set(files.map(f => 'drive:' + f.id));
@@ -139,22 +218,33 @@
       for (const f of list) {
         if (!supported(f.name)) { toast('Format tidak didukung: ' + f.name); continue; }
         status('Mempelajari ' + f.name + '…');
-        try { const chunks = await extract(f.name, await f.arrayBuffer()); await dbPut({ id: 'local:' + f.name, name: f.name, modified: String(f.lastModified), source: 'local', chunks, at: Date.now() }); }
+        try { const chunks = await extract(f.name, await f.arrayBuffer()); await dbPut({ id: 'local:' + f.name, name: f.name, modified: String(f.lastModified), source: 'local', v: 2, chunks, at: Date.now() }); }
         catch (e) { toast('Gagal membaca ' + f.name + ': ' + e.message); }
       }
       await reload(); toast('Dokumen dipelajari ✓');
     } finally { busy = false; setBusy(false); status(); }
   }
 
-  /* ---------- tanya jawab ---------- */
-  const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^\s*[-*] /gm, '• ').replace(/\[(\d+)\]/g, '<sup class="cite">[$1]</sup>').replace(/\n/g, '<br>');
+  /* ---------- tanya & telaah regulasi ---------- */
+  function md(s) {
+    return esc(s)
+      .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
+      .replace(/^##\s+(.+)$/gm, '<h4>$1</h4>')
+      .replace(/\[SESUAI\]/gi, '<span class="verdict ok">SESUAI</span>')
+      .replace(/\[PERLU KLARIFIKASI\]/gi, '<span class="verdict warn">PERLU KLARIFIKASI</span>')
+      .replace(/\[TIDAK SESUAI\]/gi, '<span class="verdict err">TIDAK SESUAI</span>')
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/^\s*[-*] /gm, '• ')
+      .replace(/\[(\d+)\]/g, '<sup class="cite">[$1]</sup>')
+      .replace(/\n/g, '<br>')
+      .replace(/<\/h4><br>/g, '</h4>');
+  }
   function addMsg(cls, html) { const box = $('#regChat'); const d = document.createElement('div'); d.className = 'msg ' + cls; d.innerHTML = html; box.appendChild(d); box.scrollTop = box.scrollHeight; return d; }
-  const where = x => `${esc(x.doc.name)}${x.c.p ? ', hlm. ' + x.c.p : ''}`;
+  const where = x => `${esc(x.doc.name)}${x.c.h ? ' · ' + esc(x.c.h) : ''}${x.c.p ? ', hlm. ' + x.c.p : ''}`;
   const hl = (text, terms) => { let h = esc(text); terms.forEach(w => { if (w.length > 2) h = h.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>'); }); return h; };
   function sourcesHtml(hits, terms) {
-    return '<div class="srcs"><b>Sumber regulasi:</b><ol>' + hits.map((x, i) => `<li value="${i + 1}"><details><summary>📄 ${where(x)}</summary><div>${hl(x.c.t, terms)}</div></details></li>`).join('') + '</ol></div>';
+    return '<div class="srcs"><b>Sumber regulasi yang dibaca:</b><ol>' + hits.map((x, i) => `<li value="${i + 1}"><details><summary>📄 ${where(x)}</summary><div>${hl(x.c.t, terms)}</div></details></li>`).join('') + '</ol></div>';
   }
-  /* jawaban ekstraktif: kalimat paling relevan dari kutipan teratas, lengkap dengan sumber & halaman */
   function extractive(hits, terms) {
     const parts = [];
     hits.slice(0, 3).forEach((x, i) => {
@@ -167,12 +257,12 @@
   }
   function explainError(status, msg) {
     if (status === 403 || /permission|denied|not enabled|disabled/i.test(msg))
-      return 'Gemini API Key tidak punya izin untuk layanan ini (<i>Generative Language API</i> belum aktif untuk key tersebut, atau key yang dipakai adalah key Google Drive). Solusi: buat key khusus di <b>aistudio.google.com/apikey</b>, atau aktifkan "Generative Language API" di Google Cloud Console untuk project key Anda, lalu masukkan di ⚙ Pengaturan Regulasi.';
+      return 'Gemini API Key tidak punya izin untuk layanan ini (<i>Generative Language API</i> belum aktif untuk key tersebut, atau key yang dipakai adalah key Google Drive). Solusi: buat key khusus di <b>aistudio.google.com/apikey</b>, lalu masukkan di ⚙ Pengaturan Regulasi.';
     if (status === 400 && /api key/i.test(msg)) return 'Gemini API Key tidak valid. Periksa kembali key di ⚙ Pengaturan Regulasi.';
     if (status === 429) return 'Kuota Gemini habis / terlalu banyak permintaan. Coba lagi sebentar lagi.';
     return msg;
   }
-  /* daftar model yang benar-benar tersedia untuk key ini (ListModels) */
+
   let MODELS_CACHE = null;
   async function candidateModels() {
     const pref = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-pro'];
@@ -191,11 +281,42 @@
       if (all.length) return all.slice(0, 6);
     } catch (e) { if (e.status === 400 || e.status === 403) throw e; console.warn('ListModels gagal', e); }
     return [...new Set([cfg.model, ...pref])];
-  }  async function callGemini(q, hits) {
-    const ctx = hits.map((x, i) => `[${i + 1}] Dokumen: ${x.doc.name}${x.c.p ? ' | Halaman: ' + x.c.p : ''}\n${x.c.t}`).join('\n\n');
+  }
+
+  function systemPrompt() {
+    if (cfg.mode === 'telaah') {
+      return [
+        'Anda adalah Penelaah Regulasi Pengadaan Barang/Jasa di PT PLN (Persero) UP3 Berau.',
+        'Tugas Anda menelaah pertanyaan, skenario, atau draf dokumen pengadaan HANYA berdasarkan KUTIPAN REGULASI yang diberikan.',
+        'Aturan ketat:',
+        '- Setiap dasar hukum atau fakta wajib diberi sitasi format [n] sesuai nomor kutipan.',
+        '- JANGAN mengarang pasal, angka, atau ketentuan di luar kutipan. Jika ada aspek yang tidak diatur dalam kutipan, nyatakan secara eksplisit bahwa kutipan regulasi belum mengaturnya.',
+        '- Gunakan Bahasa Indonesia formal yang ringkas, sistematis, dan langsung bisa dipakai untuk pengambilan keputusan.',
+        'Format wajib jawaban (gunakan heading ###):',
+        '### 1. Pokok Permasalahan',
+        '(Ringkas isu/kasus yang ditelaah dalam 1-2 kalimat)',
+        '### 2. Dasar Regulasi & Pasal Relevan',
+        '(Sebutkan ketentuan terkait dari kutipan beserta sitasi [n] dan nomor Pasal/Bab jika tercantum)',
+        '### 3. Analisis Kesesuaian',
+        '(Awali dengan salah satu label persis: [SESUAI], [PERLU KLARIFIKASI], atau [TIDAK SESUAI], lalu jelaskan syarat/batas yang terpenuhi atau belum terpenuhi)',
+        '### 4. Risiko & Rekomendasi Tindak Lanjut',
+        '(Langkah konkret yang perlu dilakukan pejabat/tim pengadaan)',
+        '### Sumber',
+        '(Daftar rujukan [n] Nama dokumen, Pasal/Bab jika ada, hlm. X)'
+      ].join('\n');
+    }
+    return 'Anda asisten regulasi pengadaan barang/jasa di PT PLN (Persero) UP3 Berau. Jawab dalam Bahasa Indonesia yang ringkas dan jelas, HANYA berdasarkan KUTIPAN REGULASI yang diberikan. Setiap pernyataan wajib diberi rujukan format [n] sesuai nomor kutipan. Di akhir jawaban tulis bagian "### Sumber" berisi daftar rujukan "[n] Nama dokumen, Pasal/Bab, hlm. X". Jika kutipan tidak memuat jawabannya, katakan bahwa regulasi yang telah dipelajari belum mengaturnya; jangan mengarang.';
+  }
+
+  async function callGemini(q, hits) {
+    const ctx = hits.map((x, i) => `[${i + 1}] Dokumen: ${x.doc.name}${x.c.h ? ' | Bagian: ' + x.c.h : ''}${x.c.p ? ' | Halaman: ' + x.c.p : ''}\n${x.c.t}`).join('\n\n');
+    const contents = [
+      ...HISTORY.slice(-8),
+      { role: 'user', parts: [{ text: `KUTIPAN REGULASI:\n${ctx}\n\n${cfg.mode === 'telaah' ? 'KASUS / PERTANYAAN UNTUK DITELAAH' : 'PERTANYAAN'}:\n${q}` }] }
+    ];
     const body = {
-      systemInstruction: { parts: [{ text: 'Anda asisten regulasi pengadaan barang/jasa di PT PLN (Persero) UP3 Berau. Jawab dalam Bahasa Indonesia yang ringkas dan jelas, HANYA berdasarkan KUTIPAN REGULASI yang diberikan. Setiap pernyataan wajib diberi rujukan format [n] sesuai nomor kutipan. Di akhir jawaban tulis bagian "Sumber:" berisi daftar rujukan yang dipakai dengan format "[n] Nama dokumen, hlm. X" (sebut pasal/bab bila tertulis di kutipan). Jika kutipan tidak memuat jawabannya, katakan bahwa regulasi yang telah dipelajari tidak mengaturnya atau tidak ditemukan; jangan mengarang atau memakai pengetahuan di luar kutipan.' }] },
-      contents: [{ role: 'user', parts: [{ text: `KUTIPAN REGULASI:\n${ctx}\n\nPERTANYAAN: ${q}` }] }],
+      systemInstruction: { parts: [{ text: systemPrompt() }] },
+      contents,
       generationConfig: { temperature: 0.1 }
     };
     const models = await candidateModels();
@@ -205,28 +326,39 @@
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.geminiKey)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (r.ok) {
-        const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-        if (cfg.model !== m) { cfg.model = m; localStorage.setItem(LS, JSON.stringify(cfg)); } /* ingat model yang berhasil */
-        return txt || '(Model tidak memberi jawaban)';
+        const out = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        if (cfg.model !== m) { cfg.model = m; localStorage.setItem(LS, JSON.stringify(cfg)); }
+        return out || '(Model tidak memberi jawaban)';
       }
       last = { status: r.status, msg: j.error ? j.error.message : 'HTTP ' + r.status };
-      if (![404, 503, 429].includes(r.status) || tried.length >= 6) break; /* model tak tersedia / sibuk → coba model berikutnya */
+      if (![404, 503, 429].includes(r.status) || tried.length >= 6) break;
     }
-    last.msg += ` (model dicoba: ${tried.join(', ')})`;    const e = new Error(last.msg); e.status = last.status; throw e;
+    last.msg += ` (model dicoba: ${tried.join(', ')})`;
+    const e = new Error(last.msg); e.status = last.status; throw e;
   }
+
   async function ask(q) {
     q = q.trim(); if (!q) return;
-    addMsg('user', esc(q));
-    if (!DOCS.length) { addMsg('bot', 'Belum ada regulasi yang dipelajari. Sinkronkan folder regulasi atau unggah dokumen dulu.'); return; }
+    addMsg('user', esc(q).replace(/\n/g, '<br>'));
+    if (!DOCS.length) { addMsg('bot', 'Belum ada regulasi yang dipelajari. Sinkronkan folder regulasi atau unggah dokumen PDF/DOCX dulu.'); return; }
+    const prevUser = [...HISTORY].reverse().find(m => m.role === 'user');
+    const searchQ = prevUser ? `${q} ${prevUser.parts[0].text.slice(0, 180)}` : q;
     const terms = [...new Set(tok(q))];
-    const hits = search(q, 6);
+    const hits = search(searchQ, cfg.mode === 'telaah' ? 12 : 8);
     if (!hits.length) { addMsg('bot', 'Tidak ditemukan bagian regulasi yang relevan dengan pertanyaan ini pada dokumen yang telah dipelajari. Coba gunakan kata kunci lain (mis. nama dokumen, nomor pasal, atau istilah pengadaan).'); return; }
     const src = sourcesHtml(hits, terms);
-    const local = note => `<div class="note">${note}</div><b>Jawaban berdasarkan kutipan regulasi:</b>${extractive(hits, terms)}${src}`;
-    if (!cfg.geminiKey) { addMsg('bot', local('Mode kutipan (Gemini API Key belum diisi di ⚙ Pengaturan Regulasi).')); return; }
-    const wait = addMsg('bot', '<i>Menganalisis regulasi…</i>');
-    try { wait.innerHTML = md(await callGemini(q, hits)) + src; }
-    catch (e) { console.error(e); wait.innerHTML = local('⚠ Jawaban AI tidak tersedia: ' + explainError(e.status, e.message)); }
+    const local = note => `<div class="note">${note}</div><b>Kutipan regulasi yang ditemukan:</b>${extractive(hits, terms)}${src}`;
+    if (!cfg.geminiKey) { addMsg('bot', local('Mode kutipan (isi <b>Gemini API Key</b> di ⚙ Pengaturan Regulasi untuk mengaktifkan analisis & telaah AI).')); return; }
+    const wait = addMsg('bot', `<i>${cfg.mode === 'telaah' ? 'Menelaah regulasi & menyusun analisis…' : 'Menganalisis regulasi…'}</i>`);
+    try {
+      const ans = await callGemini(q, hits);
+      HISTORY.push({ role: 'user', parts: [{ text: q }] }, { role: 'model', parts: [{ text: ans }] });
+      if (HISTORY.length > 12) HISTORY = HISTORY.slice(-12);
+      wait.innerHTML = md(ans) + src;
+    } catch (e) {
+      console.error(e);
+      wait.innerHTML = local('⚠ Analisis AI tidak tersedia: ' + explainError(e.status, e.message));
+    }
     $('#regChat').scrollTop = $('#regChat').scrollHeight;
   }
 
@@ -234,7 +366,8 @@
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 4200); }
   function status(msg) {
     const n = DOCS.reduce((s, d) => s + d.chunks.length, 0);
-    $('#regStatus').textContent = msg || (DOCS.length ? `${DOCS.length} dokumen dipelajari · ${n} potongan teks` : 'Belum ada dokumen');
+    const old = DOCS.some(d => d.v !== 2);
+    $('#regStatus').textContent = msg || (DOCS.length ? `${DOCS.length} dokumen · ${n} potongan${old ? ' (sinkron/unggah ulang untuk indeks per Pasal)' : ' (indeks per Pasal)'}` : 'Belum ada dokumen');
   }
   function setBusy(b) { $('#regSync').classList.toggle('spin', b); $('#regSync').disabled = b; }
   function renderDocs() {
@@ -242,22 +375,45 @@
   }
   async function reload() { DOCS = (await dbAll()) || []; DOCS.sort((a, b) => a.name.localeCompare(b.name)); buildIndex(); renderDocs(); status(); }
   function openCfg() { $('#rFolder').value = cfg.folderId; $('#rGemini').value = cfg.geminiKey; $('#rModel').value = cfg.model; $('#mReg').hidden = false; }
+  function welcome() {
+    $('#regChat').innerHTML = '';
+    HISTORY = [];
+    addMsg('bot', 'Halo! Saya siap membantu <b>menelaah kasus</b> atau <b>menjawab pertanyaan</b> berdasarkan dokumen regulasi pengadaan yang Anda unggah/sinkronkan.<br><span class="muted small">Gunakan mode <b>Telaah Kasus</b> untuk analisis terstruktur (Pokok Masalah → Dasar Pasal → Kesesuaian → Risiko &amp; Rekomendasi), atau <b>Tanya Cepat</b> untuk jawaban ringkas.</span>');
+  }
 
   function init() {
     $('#regSync').onclick = syncFolder;
     $('#regCfg').onclick = openCfg;
+    $('#regReset').onclick = () => { welcome(); toast('Obrolan direset'); };
     $('#regFile').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
     $('#regDocs').onclick = async e => { const b = e.target.closest('[data-del]'); if (!b) return; await dbDel(b.dataset.del); reload(); };
     $('#regClear').onclick = async () => { if (!DOCS.length || !confirm('Hapus semua dokumen regulasi yang tersimpan di browser ini?')) return; for (const d of DOCS) await dbDel(d.id); reload(); };
-    $('#regForm').onsubmit = e => { e.preventDefault(); const i = $('#regQ'); const q = i.value; i.value = ''; ask(q); };
+
+    const seg = $('#segRegMode');
+    if (seg) {
+      [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.m === cfg.mode));
+      seg.onclick = e => {
+        const b = e.target.closest('button'); if (!b) return;
+        cfg.mode = b.dataset.m; localStorage.setItem(LS, JSON.stringify(cfg));
+        [...seg.children].forEach(x => x.classList.toggle('on', x === b));
+      };
+    }
+    const chips = $('#regChips');
+    if (chips) chips.onclick = e => { const b = e.target.closest('.chip'); if (b) ask(b.textContent); };
+
+    const ta = $('#regQ');
+    const resizeTa = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
+    ta.addEventListener('input', resizeTa);
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#regForm').requestSubmit(); } });
+    $('#regForm').onsubmit = e => { e.preventDefault(); const q = ta.value; ta.value = ''; resizeTa(); ask(q); };
+
     $('#rSave').onclick = () => {
       Object.assign(cfg, { folderId: $('#rFolder').value.trim().replace(/^.*\/folders\/([\w-]+).*$/, '$1'), geminiKey: $('#rGemini').value.trim(), model: $('#rModel').value.trim() || 'gemini-2.5-flash' });
       localStorage.setItem(LS, JSON.stringify(cfg)); $('#mReg').hidden = true; toast('Pengaturan regulasi disimpan');
     };
     $('#mReg').addEventListener('click', e => { if (e.target.id === 'mReg' || e.target.hasAttribute('data-close')) $('#mReg').hidden = true; });
-    addMsg('bot', 'Halo! Tanyakan apa saja terkait regulasi pengadaan. Saya menjawab berdasarkan dokumen regulasi yang sudah dipelajari dari folder yang disinkronkan.');
+    welcome();
     reload().catch(e => { console.error(e); status('IndexedDB tidak tersedia'); });
   }
   window.addEventListener('DOMContentLoaded', init);
 })();
-
