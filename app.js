@@ -5,7 +5,7 @@
   const NEEDED = ['Terkontrak (SPK)', 'Mon. Nilai (SPK)', 'Dokumen (SPK)', 'Terkontrak (PJ)', 'Mon. Nilai (PJ)', 'Dokumen (PJ)', 'MITRA TERKONTRAK & IDD'];
   const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const PAL = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f472b6', '#22d3ee', '#818cf8', '#a3e635', '#fb923c'];
-  const LS_DATA = 'pgd.data.v1', LS_SET = 'pgd.settings.v1';
+  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1';
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -19,7 +19,7 @@
   const short = n => { const a = Math.abs(n); if (a >= 1e12) return (n / 1e12).toFixed(2).replace('.', ',') + ' T'; if (a >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' M'; if (a >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + ' jt'; return Math.round(n).toLocaleString('id-ID'); };
   const pct = n => (n * 100).toFixed(2).replace('.', ',') + '%';
 
-  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', sortKey = 'tgl', sortDir = -1, timer = null, busy = false;
+  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', sortKey = 'tgl', sortDir = -1, timer = null, busy = false;
   const settings = Object.assign({ fileId: DEFAULT_FILE_ID, key: '', auto: false, interval: 5 }, JSON.parse(localStorage.getItem(LS_SET) || '{}'));
 
   /* ---------- data in/out ---------- */
@@ -37,7 +37,7 @@
       const ws = wb.Sheets[real];
       const ref = XLSX.utils.decode_range(ws['!ref'] || 'A1');
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, range: { s: { r: 0, c: 0 }, e: ref.e } });
-      const lim = /^dokumen/i.test(name) ? 11 : 40;
+      const lim = /^dokumen/i.test(name) ? 55 : 40;
       sheets[name] = aoa.map(r => r.slice(0, lim));
     });
     if (!sheets['Terkontrak (SPK)']) throw new Error('Sheet "Terkontrak (SPK)" tidak ditemukan — pastikan file benar.');
@@ -59,9 +59,19 @@
   /* ---------- model ---------- */
   const rowsOf = (g, first = 1) => (g || []).slice(first).filter(r => r && r.length);
   function buildModel(S) {
+    const findCol = (g, re, fb) => { const h = (g && g[0]) || []; const i = h.findIndex(v => re.test(txt(v))); return i >= 0 ? i : fb; };
     const dokSPK = {}, dokPJ = {};
-    rowsOf(S['Dokumen (SPK)']).forEach(r => { if (r[3]) dokSPK[txt(r[3])] = { kategori: txt(r[5]), metode: txt(r[6]) }; });
-    rowsOf(S['Dokumen (PJ)']).forEach(r => { if (r[1]) dokPJ[txt(r[1])] = { kategori: txt(r[6]), metode: txt(r[5]) }; });
+    const spkEprocI = findCol(S['Dokumen (SPK)'], /eproc/i, 3), spkKatI = findCol(S['Dokumen (SPK)'], /kategori/i, 5), spkMetI = findCol(S['Dokumen (SPK)'], /metode/i, 6), spkDurI = findCol(S['Dokumen (SPK)'], /total\s*hari/i, 41);
+    rowsOf(S['Dokumen (SPK)']).forEach(r => { if (r[spkEprocI]) dokSPK[txt(r[spkEprocI])] = { kategori: txt(r[spkKatI]), metode: txt(r[spkMetI]), durasi: isNum(r[spkDurI]) ? num(r[spkDurI]) : null }; });
+    const pjEprocI = findCol(S['Dokumen (PJ)'], /eproc/i, 1), pjMetI = findCol(S['Dokumen (PJ)'], /metode/i, 5), pjKatI = findCol(S['Dokumen (PJ)'], /kategori/i, 6), pjNoI = findCol(S['Dokumen (PJ)'], /nomor\s*pj/i, 44), pjDurI = findCol(S['Dokumen (PJ)'], /total\s*hari/i, 49);
+    rowsOf(S['Dokumen (PJ)']).forEach(r => {
+      const info = {};
+      if (txt(r[pjKatI])) info.kategori = txt(r[pjKatI]);
+      if (txt(r[pjMetI])) info.metode = txt(r[pjMetI]);
+      if (isNum(r[pjDurI])) info.durasi = num(r[pjDurI]);
+      if (r[pjEprocI]) dokPJ[txt(r[pjEprocI])] = Object.assign({}, dokPJ[txt(r[pjEprocI])] || {}, info);
+      if (r[pjNoI]) dokPJ[txt(r[pjNoI])] = Object.assign({}, dokPJ[txt(r[pjNoI])] || {}, info);
+    });
     const nilai = {};
     rowsOf(S['Mon. Nilai (SPK)']).forEach(r => {
       if (!isNum(r[0])) return;
@@ -73,7 +83,7 @@
     rowsOf(S['Terkontrak (SPK)']).forEach(r => {
       if (!isNum(r[0]) || !r[1]) return;
       const n = nilai[num(r[0])] || { hps: 0, nego: 0, ppn: 0, eff: 0 }; const dk = dokSPK[txt(r[13])] || {};
-      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[12]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—' });
+      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[12]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
     });
     const pj = { hps: 0, nego: 0, eff: 0, rows: [] };
     rowsOf(S['Mon. Nilai (PJ)']).forEach(r => {
@@ -84,8 +94,8 @@
       pj.rows.push({ no: num(r[0]), bidang: txt(r[1]).replace(/ · /g, ' & ') || '—', hps, nego, ppn: num(r[8]), eff });
     });
     rowsOf(S['Terkontrak (PJ)']).forEach(r => {
-      if (!isNum(r[0]) || !r[1]) return; const dk = dokPJ[txt(r[13])] || {};
-      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[10]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—' });
+      if (!isNum(r[0]) || !r[1]) return; const dk = Object.assign({}, dokPJ[txt(r[13])] || {}, dokPJ[txt(r[1])] || {});
+      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[10]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
     });
     list.forEach(c => { c.m = c.tgl ? c.tgl.getUTCMonth() : Math.max(MONTHS.findIndex(m => norm(m) === norm(c.bulan)), 0); c.mName = MONTHS[c.m]; c.id = c.jenis + c.no; });
     const idd = {};
@@ -160,6 +170,21 @@
     const hpsByBid = bid.map(b => hpsSrc.filter(c => c.bidang === b).reduce((s, c) => s + c.hps, 0));
     const negoByBid = bid.map(b => hpsSrc.filter(c => c.bidang === b).reduce((s, c) => s + c.nego, 0));
     mk('cHps', { type: 'bar', data: { labels: bid, datasets: [{ label: 'HPS', data: hpsByBid, backgroundColor: '#fbbf24', borderRadius: 6 }, { label: 'Hasil Negosiasi', data: negoByBid, backgroundColor: '#fb7185', borderRadius: 6 }] }, options: { maintainAspectRatio: false, scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => short(v) } } }, plugins: { legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${rp(c.parsed.y)}`, afterBody: items => { const idx = items[0].dataIndex, h = hpsByBid[idx], n = negoByBid[idx]; if (!h) return ''; const ef = Math.max(h - n, 0); return `Efisiensi: ${rp(ef)} (${pct(ef / h)})`; } } } } } });
+
+    const withDur = L.filter(c => c.durasi != null);
+    const avg = a => a.length ? a.reduce((s, c) => s + c.durasi, 0) / a.length : 0;
+    const fHari = n => n.toFixed(2).replace('.', ',') + ' hari';
+    const spkD = withDur.filter(c => c.jenis === 'SPK'), pjD = withDur.filter(c => c.jenis === 'PJ');
+    const metaEl = $('#durasiMeta');
+    if (metaEl) metaEl.textContent = withDur.length ? `Rata-rata keseluruhan · SPK: ${spkD.length ? fHari(avg(spkD)) : '—'} (${spkD.length} paket) · PJ: ${pjD.length ? fHari(avg(pjD)) : '—'} (${pjD.length} paket)` : 'Data durasi pengadaan belum tersedia.';
+    if (durasiMode === 'month') {
+      const mStats = j => MONTHS.map((_, i) => { const a = withDur.filter(c => c.jenis === j && c.m === i); return { avg: a.length ? +avg(a).toFixed(2) : null, n: a.length }; });
+      const spkM = mStats('SPK'), pjM = mStats('PJ');
+      mk('cDurasi', { type: 'bar', data: { labels: MONTHS.map(m => m.slice(0, 3)), datasets: [{ label: 'SPK (hari)', data: spkM.map(x => x.avg), backgroundColor: '#38bdf8', borderRadius: 6 }, { label: 'PJ (hari)', data: pjM.map(x => x.avg), backgroundColor: '#a78bfa', borderRadius: 6 }] }, options: { maintainAspectRatio: false, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: v => v + ' hr' } } }, plugins: { legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: c => { const st = (c.datasetIndex === 0 ? spkM : pjM)[c.dataIndex]; return st && st.n ? ` ${c.dataset.label.split(' ')[0]}: ${fHari(st.avg)} (${st.n} paket)` : ''; } } } } } });
+    } else {
+      const bList = [...new Set(withDur.map(c => c.bidang))].map(b => { const a = withDur.filter(c => c.bidang === b); return { b, avg: +avg(a).toFixed(2), n: a.length }; }).sort((x, y) => y.avg - x.avg);
+      mk('cDurasi', { type: 'bar', data: { labels: bList.map(x => x.b), datasets: [{ label: 'Rata-rata Durasi', data: bList.map(x => x.avg), backgroundColor: '#34d399', borderRadius: 6 }] }, options: { maintainAspectRatio: false, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: v => v + ' hr' } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => { const st = bList[c.dataIndex]; return ` Rata-rata: ${fHari(st.avg)} (${st.n} paket)`; } } } } } });
+    }
   }
 
   const COLS = [['jenis', 'Jenis'], ['nomor', 'Nomor Kontrak'], ['paket', 'Paket Pengadaan'], ['penyedia', 'Penyedia'], ['bidang', 'Bidang'], ['tgl', 'Tgl Kontrak'], ['batas', 'Batas'], ['nilai', 'Nilai (incl. PPN)']];
@@ -182,7 +207,7 @@
   }
   function showDetail(id) {
     const c = MODEL.list.find(x => x.id === id); if (!c) return;
-    const f = [['Jenis', c.jenis + (c.jenisKontrak ? ' · ' + c.jenisKontrak : '')], ['Nomor', c.nomor], ['No. EPROC', c.eproc], ['Penyedia', c.penyedia + (MODEL.idd[c.penyedia] ? ` (IDD: ${MODEL.idd[c.penyedia]})` : '')], ['Bidang / User', c.bidang], ['Direksi Pekerjaan', c.direksi], ['Anggaran', c.anggaran + (c.sumber ? ' — ' + c.sumber : '')], ['Kategori / Metode', `${c.kategori} · ${c.metode}`], ['Tanggal Kontrak', fDate(c.tgl)], ['Jangka Waktu', c.hari + ' hari'], ['Batas Kontrak', fDate(c.batas)], ['Triwulan', c.tw ? 'TW ' + c.tw : '—'], ['HPS (excl. PPN)', c.hps ? rp(c.hps) : '—'], ['Hasil Negosiasi', c.nego ? rp(c.nego) : '—'], ['Efisiensi', c.hps ? `${rp(c.eff)} (${pct(c.eff / c.hps)})` : '—'], ['Nilai Terkontrak', rp(c.nilai)]];
+    const f = [['Jenis', c.jenis + (c.jenisKontrak ? ' · ' + c.jenisKontrak : '')], ['Nomor', c.nomor], ['No. EPROC', c.eproc], ['Penyedia', c.penyedia + (MODEL.idd[c.penyedia] ? ` (IDD: ${MODEL.idd[c.penyedia]})` : '')], ['Bidang / User', c.bidang], ['Direksi Pekerjaan', c.direksi], ['Anggaran', c.anggaran + (c.sumber ? ' — ' + c.sumber : '')], ['Kategori / Metode', `${c.kategori} · ${c.metode}`], ['Tanggal Kontrak', fDate(c.tgl)], ['Durasi Pengadaan', c.durasi != null ? c.durasi + ' hari' : '—'], ['Jangka Waktu', c.hari + ' hari'], ['Batas Kontrak', fDate(c.batas)], ['Triwulan', c.tw ? 'TW ' + c.tw : '—'], ['HPS (excl. PPN)', c.hps ? rp(c.hps) : '—'], ['Hasil Negosiasi', c.nego ? rp(c.nego) : '—'], ['Efisiensi', c.hps ? `${rp(c.eff)} (${pct(c.eff / c.hps)})` : '—'], ['Nilai Terkontrak', rp(c.nilai)]];
     $('#detailBody').innerHTML = `<h2>${esc(c.paket)}</h2><dl class="dl">${f.map(x => `<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`;
     $('#mDetail').hidden = false;
   }
@@ -259,6 +284,7 @@
     $('#tbl tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) showDetail(tr.dataset.id); };
     $('#segTrend').onclick = e => { const b = e.target.closest('button'); if (!b) return; trendMode = b.dataset.m; [...$('#segTrend').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
     $('#segHps').onclick = e => { const b = e.target.closest('button'); if (!b) return; hpsMode = b.dataset.m; [...$('#segHps').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
+    $('#segDurasi').onclick = e => { const b = e.target.closest('button'); if (!b) return; durasiMode = b.dataset.m; [...$('#segDurasi').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.hasAttribute('data-close')) m.hidden = true; }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.hidden = true); });
     $('#sSave').onclick = () => {
