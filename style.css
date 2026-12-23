@@ -237,3 +237,25 @@ td.pdf-col{white-space:nowrap}
 .btn-pdf:hover{background:#0ea5e9;color:#fff;border-color:#0ea5e9}
 html.dark .btn-pdf{background:rgba(56,189,248,.14);color:#38bdf8;border-color:rgba(56,189,248,.3)}
 html.dark .btn-pdf:hover{background:#38bdf8;color:#0b1020;border-color:#38bdf8}
+
+/* ===== Latar Lukisan Pepohonan Sidebar ===== */
+.side{
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.60) 48%, rgba(242,249,245,.24) 100%),
+    url('sidebar-trees.jpg') center bottom / cover no-repeat;
+}
+.side .nav{color:#334155}
+.side .nav:hover{background:rgba(255,255,255,.72);color:#0f172a}
+.side .nav.on{background:linear-gradient(135deg,rgba(14,165,233,.20),rgba(124,58,237,.18));backdrop-filter:blur(6px);color:#3730a3}
+.side-out{background:rgba(255,255,255,.82);backdrop-filter:blur(8px)}
+.side-out:hover{background:rgba(255,241,242,.95)}
+html.dark .side{
+  background:
+    linear-gradient(180deg, rgba(11,16,32,.86) 0%, rgba(11,16,32,.72) 50%, rgba(10,24,28,.48) 100%),
+    url('sidebar-trees.jpg') center bottom / cover no-repeat;
+}
+html.dark .side .nav{color:#cbd5e1}
+html.dark .side .nav:hover{background:rgba(15,23,42,.55);color:#f8fafc}
+html.dark .side .nav.on{background:linear-gradient(135deg,rgba(14,165,233,.28),rgba(124,58,237,.28));color:#fff}
+html.dark .side-out{background:rgba(11,16,32,.72);backdrop-filter:blur(8px)}
+html.dark .side-out:hover{background:rgba(251,113,133,.2)}
