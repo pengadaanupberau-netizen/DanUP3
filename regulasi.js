@@ -273,6 +273,10 @@
     return parts.join('');
   }
   function explainError(status, msg) {
+    if (/failed to fetch|networkerror|load failed/i.test(msg))
+      return 'Gagal menjangkau server AI (periksa koneksi internet atau URL Web App Apps Script Anda).';
+    if (/GEMINI_API_KEY belum diisi/i.test(msg))
+      return 'Apps Script terhubung, namun <b>GEMINI_API_KEY</b> belum diisi di <i>Apps Script → Project Settings → Script Properties</i> (atau isi langsung <b>Gemini API Key</b> di ⚙ Pengaturan Regulasi).';
     if (status === 403 || /permission|denied|not enabled|disabled/i.test(msg))
       return 'Gemini API Key tidak punya izin untuk layanan ini (<i>Generative Language API</i> belum aktif untuk key tersebut, atau key yang dipakai adalah key Google Drive). Solusi: buat key khusus di <b>aistudio.google.com/apikey</b>, lalu masukkan di ⚙ Pengaturan Regulasi.';
     if (status === 400 && /api key/i.test(msg)) return 'Gemini API Key tidak valid. Periksa kembali key di ⚙ Pengaturan Regulasi.';
@@ -280,24 +284,60 @@
     return msg;
   }
 
+  function hasAiConfig() { return !!(cfg.geminiKey || bridgeUrl()); }
+  function updateAiBadge(state, label) {
+    const pill = $('#regAiStatus'), txEl = $('#regAiText');
+    if (!pill || !txEl) return;
+    if (state) {
+      pill.className = 'ai-pill ' + state;
+      txEl.textContent = label;
+      return;
+    }
+    if (cfg.geminiKey) {
+      pill.className = 'ai-pill ok';
+      txEl.textContent = `AI Aktif (${cfg.model || 'Gemini'})`;
+    } else if (bridgeUrl()) {
+      pill.className = 'ai-pill ok';
+      txEl.textContent = 'AI via Apps Script';
+    } else {
+      pill.className = 'ai-pill off';
+      txEl.textContent = 'AI belum terhubung · Klik atur';
+    }
+  }
+
   let MODELS_CACHE = null;
-  async function candidateModels() {
+  async function candidateModels(apiKey = cfg.geminiKey, modelPref = cfg.model) {
     const pref = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-pro'];
     try {
-      if (!MODELS_CACHE || MODELS_CACHE.key !== cfg.geminiKey) {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(cfg.geminiKey)}`);
-        const j = await r.json();
+      if (!MODELS_CACHE || MODELS_CACHE.key !== apiKey) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(apiKey)}`);
+        const j = await r.json().catch(() => ({}));
         if (!r.ok) { const e = new Error(j.error ? j.error.message : 'HTTP ' + r.status); e.status = r.status; throw e; }
         const names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini/.test(n) && !/embed|tts|image|live|audio|aqa|vision|robotics|computer|thinking-exp/i.test(n));
-        MODELS_CACHE = { key: cfg.geminiKey, names };
+        MODELS_CACHE = { key: apiKey, names };
       }
       const av = MODELS_CACHE.names;
-      const ordered = [cfg.model, ...pref].filter(n => av.includes(n));
+      const ordered = [modelPref, ...pref].filter(n => av.includes(n));
       const rest = av.filter(n => !ordered.includes(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || b.localeCompare(a));
       const all = [...ordered, ...rest];
       if (all.length) return all.slice(0, 6);
     } catch (e) { if (e.status === 400 || e.status === 403) throw e; console.warn('ListModels gagal', e); }
-    return [...new Set([cfg.model, ...pref])];
+    return [...new Set([modelPref, ...pref])];
+  }
+
+  async function callBridgeGemini(url, payload) {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) {
+      const e = new Error(j.error || ('Apps Script HTTP ' + r.status));
+      e.status = j.status || r.status;
+      throw e;
+    }
+    return j;
   }
 
   function systemPrompt() {
@@ -336,6 +376,12 @@
       contents,
       generationConfig: { temperature: 0.1 }
     };
+    if (!cfg.geminiKey && bridgeUrl()) {
+      const res = await callBridgeGemini(bridgeUrl(), { action: 'gemini', model: cfg.model || 'gemini-2.5-flash', body });
+      if (res.model && cfg.model !== res.model) { cfg.model = res.model; localStorage.setItem(LS, JSON.stringify(cfg)); }
+      updateAiBadge('ok', `AI via Apps Script (${res.model || cfg.model})`);
+      return res.text || '(Model tidak memberi jawaban)';
+    }
     const models = await candidateModels();
     let last = null; const tried = [];
     for (const m of models) {
@@ -345,6 +391,7 @@
       if (r.ok) {
         const out = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
         if (cfg.model !== m) { cfg.model = m; localStorage.setItem(LS, JSON.stringify(cfg)); }
+        updateAiBadge('ok', `AI Aktif (${m})`);
         return out || '(Model tidak memberi jawaban)';
       }
       last = { status: r.status, msg: j.error ? j.error.message : 'HTTP ' + r.status };
@@ -352,6 +399,54 @@
     }
     last.msg += ` (model dicoba: ${tried.join(', ')})`;
     const e = new Error(last.msg); e.status = last.status; throw e;
+  }
+
+  async function testAiConnection() {
+    const out = $('#rTestOut'), btn = $('#rTestAi');
+    if (!out || !btn) return;
+    const key = $('#rGemini').value.trim();
+    const model = $('#rModel').value.trim() || 'gemini-2.5-flash';
+    const bridge = bridgeUrl();
+    out.style.display = 'block';
+    out.className = 'muted small';
+    if (!key && !bridge) {
+      out.className = 'small err';
+      out.innerHTML = 'Belum ada <b>Gemini API Key</b> maupun <b>URL Web App Apps Script</b>. Isi Gemini API Key di atas (dari aistudio.google.com/apikey) atau atur Apps Script di ⚙ Pengaturan Sinkronisasi.';
+      return;
+    }
+    btn.disabled = true;
+    out.textContent = 'Menguji koneksi ke Gemini AI…';
+    try {
+      if (key) {
+        const models = await candidateModels(key, model);
+        let okModel = null, last = null;
+        for (const m of models.slice(0, 4)) {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Balas singkat: OK' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok) { okModel = m; break; }
+          last = { status: r.status, msg: j.error ? j.error.message : 'HTTP ' + r.status };
+          if (![404, 503, 429].includes(r.status)) break;
+        }
+        if (!okModel) { const e = new Error(last ? last.msg : 'Gagal terhubung'); e.status = last && last.status; throw e; }
+        $('#rModel').value = okModel;
+        out.className = 'small ok';
+        out.innerHTML = `✓ Terhubung langsung ke Gemini AI (model: <b>${esc(okModel)}</b>). Klik <b>Simpan</b> untuk menerapkan.`;
+      } else {
+        const res = await callBridgeGemini(bridge, { action: 'gemini_test', model });
+        if (res.model) $('#rModel').value = res.model;
+        out.className = 'small ok';
+        out.innerHTML = `✓ Terhubung ke Gemini AI melalui Apps Script (model: <b>${esc(res.model || model)}</b>).`;
+      }
+    } catch (e) {
+      out.className = 'small err';
+      out.innerHTML = '✗ ' + explainError(e.status, e.message);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function ask(q) {
@@ -365,7 +460,7 @@
     if (!hits.length) { addMsg('bot', 'Tidak ditemukan bagian regulasi yang relevan dengan pertanyaan ini pada dokumen yang telah dipelajari. Coba gunakan kata kunci lain (mis. nama dokumen, nomor pasal, atau istilah pengadaan).'); return; }
     const src = sourcesHtml(hits, terms);
     const local = note => `<div class="note">${note}</div><b>Kutipan regulasi yang ditemukan:</b>${extractive(hits, terms)}${src}`;
-    if (!cfg.geminiKey) { addMsg('bot', local('Mode kutipan (isi <b>Gemini API Key</b> di ⚙ Pengaturan Regulasi untuk mengaktifkan analisis & telaah AI).')); return; }
+    if (!hasAiConfig()) { addMsg('bot', local('Mode kutipan (isi <b>Gemini API Key</b> di ⚙ Pengaturan Regulasi atau hubungkan <b>Apps Script</b> dengan <code>GEMINI_API_KEY</code> untuk mengaktifkan analisis &amp; telaah AI).')); return; }
     const wait = addMsg('bot', `<i>${cfg.mode === 'telaah' ? 'Menelaah regulasi & menyusun analisis…' : 'Menganalisis regulasi…'}</i>`);
     try {
       const ans = await callGemini(q, hits);
@@ -391,7 +486,7 @@
     $('#regDocs').innerHTML = DOCS.map(d => `<li><span class="tag ${d.source === 'drive' ? '' : 'pj'}">${d.source === 'drive' ? 'Drive' : 'Lokal'}</span><span class="dn" title="${esc(d.name)}">${esc(d.name)}</span><span class="muted small">${d.chunks.length}</span>${d.source === 'local' ? `<button class="x2" data-del="${esc(d.id)}" title="Hapus">×</button>` : ''}</li>`).join('') || '<li class="muted">Belum ada dokumen.</li>';
   }
   async function reload() { DOCS = (await dbAll()) || []; DOCS.sort((a, b) => a.name.localeCompare(b.name)); buildIndex(); renderDocs(); status(); }
-  function openCfg() { $('#rFolder').value = cfg.folderId; $('#rGemini').value = cfg.geminiKey; $('#rModel').value = cfg.model; $('#mReg').hidden = false; }
+  function openCfg() { $('#rFolder').value = cfg.folderId; $('#rGemini').value = cfg.geminiKey; $('#rModel').value = cfg.model; const o = $('#rTestOut'); if (o) { o.style.display = 'none'; o.textContent = ''; } $('#mReg').hidden = false; }
   function welcome() {
     $('#regChat').innerHTML = '';
     HISTORY = [];
@@ -401,6 +496,8 @@
   function init() {
     $('#regSync').onclick = syncFolder;
     $('#regCfg').onclick = openCfg;
+    const aiPill = $('#regAiStatus'); if (aiPill) aiPill.onclick = openCfg;
+    const testBtn = $('#rTestAi'); if (testBtn) testBtn.onclick = testAiConnection;
     $('#regReset').onclick = () => { welcome(); toast('Obrolan direset'); };
     $('#regFile').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
     $('#regDocs').onclick = async e => { const b = e.target.closest('[data-del]'); if (!b) return; await dbDel(b.dataset.del); reload(); };
@@ -426,9 +523,11 @@
 
     $('#rSave').onclick = () => {
       Object.assign(cfg, { folderId: $('#rFolder').value.trim().replace(/^.*\/folders\/([\w-]+).*$/, '$1'), geminiKey: $('#rGemini').value.trim(), model: $('#rModel').value.trim() || 'gemini-2.5-flash' });
-      localStorage.setItem(LS, JSON.stringify(cfg)); $('#mReg').hidden = true; toast('Pengaturan regulasi disimpan');
+      localStorage.setItem(LS, JSON.stringify(cfg)); $('#mReg').hidden = true; updateAiBadge(); toast('Pengaturan regulasi disimpan');
     };
+    const sSave = $('#sSave'); if (sSave) sSave.addEventListener('click', () => setTimeout(() => updateAiBadge(), 50));
     $('#mReg').addEventListener('click', e => { if (e.target.id === 'mReg' || e.target.hasAttribute('data-close')) $('#mReg').hidden = true; });
+    updateAiBadge();
     welcome();
     reload().catch(e => { console.error(e); status('IndexedDB tidak tersedia'); });
   }

@@ -1,16 +1,23 @@
 /**
- * Google Apps Script Web App — Jembatan Google Drive untuk Dashboard Monitoring Pengadaan 2026
+ * Google Apps Script Web App — Jembatan Google Drive & AI Gemini untuk Dashboard Monitoring Pengadaan 2026
  *
  * Cara pasang:
  * 1. Buka https://script.google.com → New Project
  * 2. Hapus isi awal, tempel seluruh kode ini, lalu simpan (Ctrl+S)
- * 3. Klik Deploy → New deployment → pilih jenis: Web app
+ * 3. (Untuk Telaah AI Regulasi) Buka Project Settings (⚙) → Script Properties → Add script property:
+ *    - Property: GEMINI_API_KEY
+ *    - Value: API Key Gemini dari https://aistudio.google.com/apikey
+ * 4. Klik Deploy → New deployment (atau Manage deployments → Edit → New version) → pilih jenis: Web app
  *    - Execute as: Me (email Anda)
  *    - Who has access: Anyone
- * 4. Klik Deploy → Authorize access (izinkan akses Google Drive)
- * 5. Salin Web app URL (https://script.google.com/macros/s/.../exec)
- * 6. Tempel URL tersebut di Dashboard → ⚙ Pengaturan Sinkronisasi → URL Web App Apps Script
+ * 5. Klik Deploy → Authorize access (izinkan akses Google Drive & layanan eksternal)
+ * 6. Salin Web app URL (https://script.google.com/macros/s/.../exec)
+ * 7. Tempel URL tersebut di Dashboard → ⚙ Pengaturan Sinkronisasi → URL Web App Apps Script
  */
+
+function getGeminiKey_() {
+  return (PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+}
 
 function doGet(e) {
   try {
@@ -19,7 +26,12 @@ function doGet(e) {
     var id = (p.id || '').trim();
 
     if (action === 'ping') {
-      return jsonOut({ ok: true, app: 'Dashboard Pengadaan Drive Bridge', time: new Date().toISOString() });
+      return jsonOut({
+        ok: true,
+        app: 'Dashboard Pengadaan Drive & AI Bridge',
+        hasGemini: !!getGeminiKey_(),
+        time: new Date().toISOString()
+      });
     }
     if (!id) throw new Error('Parameter id wajib diisi.');
 
@@ -106,6 +118,65 @@ function walkFolder(folder, prefix, depth, out) {
       if (sub.isTrashed()) continue;
       walkFolder(sub, prefix + sub.getName() + '/', depth + 1, out);
     }
+  }
+}
+
+function doPost(e) {
+  try {
+    var raw = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    var req = JSON.parse(raw);
+    var action = String(req.action || 'gemini').toLowerCase();
+
+    if (action === 'gemini' || action === 'gemini_test') {
+      var apiKey = getGeminiKey_();
+      if (!apiKey) {
+        throw new Error('GEMINI_API_KEY belum diisi di Apps Script → Project Settings → Script Properties.');
+      }
+      var pref = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
+      var models = [];
+      if (req.model) models.push(String(req.model).trim());
+      for (var i = 0; i < pref.length; i++) {
+        if (models.indexOf(pref[i]) === -1) models.push(pref[i]);
+      }
+
+      var payload = action === 'gemini_test'
+        ? { contents: [{ role: 'user', parts: [{ text: 'Balas singkat: OK' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } }
+        : req.body;
+
+      var lastErr = 'Gagal menghubungi Gemini API';
+      var lastStatus = 500;
+      var tried = [];
+
+      for (var mIdx = 0; mIdx < models.length; mIdx++) {
+        var m = models[mIdx];
+        tried.push(m);
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent?key=' + encodeURIComponent(apiKey);
+        var resp = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(payload),
+          muteHttpExceptions: true
+        });
+        var code = resp.getResponseCode();
+        var data = {};
+        try { data = JSON.parse(resp.getContentText() || '{}'); } catch (pe) { }
+
+        if (code >= 200 && code < 300) {
+          var parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+          var text = parts.map(function (p) { return p.text || ''; }).join('');
+          return jsonOut({ ok: true, text: text || '(Model tidak memberi jawaban)', model: m });
+        }
+        lastStatus = code;
+        lastErr = (data.error && data.error.message) ? data.error.message : ('HTTP ' + code);
+        if (code !== 404 && code !== 503 && code !== 429) break;
+      }
+
+      return jsonOut({ ok: false, status: lastStatus, error: lastErr + ' (model dicoba: ' + tried.join(', ') + ')' });
+    }
+
+    throw new Error('Action POST tidak dikenal: ' + action);
+  } catch (err) {
+    return jsonOut({ ok: false, error: err && err.message ? err.message : String(err) });
   }
 }
 
