@@ -19,7 +19,7 @@
   const short = n => { const a = Math.abs(n); if (a >= 1e12) return (n / 1e12).toFixed(2).replace('.', ',') + ' T'; if (a >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' M'; if (a >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + ' jt'; return Math.round(n).toLocaleString('id-ID'); };
   const pct = n => (n * 100).toFixed(2).replace('.', ',') + '%';
 
-  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', sortKey = 'tgl', sortDir = -1, timer = null, busy = false, curView = 'dash', curJenis = '';
+  let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', jenisKontrakMode = 'count', sortKey = 'tgl', sortDir = -1, timer = null, busy = false, curView = 'dash', curJenis = '';
   const rawSet = JSON.parse(localStorage.getItem(LS_SET) || '{}');
   const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: '', key: '', auto: false, interval: 5 }, rawSet);
   if (!Array.isArray(settings.years) || !settings.years.length) settings.years = ['2026', '2027'];
@@ -100,11 +100,12 @@
       let eff = num(r[11]); if (!eff && hps > 0 && nego > 0) eff = Math.max(hps - nego, 0);
       nilai[num(r[0])] = { hps, nego, ppn: num(r[8]), eff };
     });
+    const spkJkI = findCol(S['Terkontrak (SPK)'], /jenis\s*kontrak/i, 12);
     const list = [];
     rowsOf(S['Terkontrak (SPK)']).forEach(r => {
       if (!isNum(r[0]) || !r[1]) return;
       const n = nilai[num(r[0])] || { hps: 0, nego: 0, ppn: 0, eff: 0 }; const dk = dokSPK[txt(r[13])] || {};
-      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[12]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
+      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[spkJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
     });
     const pj = { hps: 0, nego: 0, eff: 0, rows: [] };
     rowsOf(S['Mon. Nilai (PJ)']).forEach(r => {
@@ -114,9 +115,10 @@
       pj.hps += hps; pj.nego += nego; pj.eff += eff;
       pj.rows.push({ no: num(r[0]), bidang: txt(r[1]).replace(/ · /g, ' & ') || '—', hps, nego, ppn: num(r[8]), eff });
     });
+    const pjJkI = findCol(S['Terkontrak (PJ)'], /jenis\s*kontrak/i, 10);
     rowsOf(S['Terkontrak (PJ)']).forEach(r => {
       if (!isNum(r[0]) || !r[1]) return; const dk = Object.assign({}, dokPJ[txt(r[13])] || {}, dokPJ[txt(r[1])] || {});
-      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[10]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
+      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[pjJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
     });
     list.forEach(c => { c.m = c.tgl ? c.tgl.getUTCMonth() : Math.max(MONTHS.findIndex(m => norm(m) === norm(c.bulan)), 0); c.mName = MONTHS[c.m]; c.id = c.jenis + c.no; });
     const idd = {};
@@ -182,6 +184,61 @@
     donut('cMetode', groupBy(L, c => c.metode));
     const vend = [...new Set(L.map(c => c.penyedia))];
     donut('cIDD', groupBy(vend, v => MODEL.idd[v] || 'Belum IDD'));
+
+    const jkBase = ['Kontrak KHS', 'Kontrak Lumpsum', 'Kontrak Harga Satuan', 'Kontrak Gabungan'];
+    const normJK = v => {
+      const s = norm(v);
+      if (!s) return '';
+      if (/\bgabungan\b/.test(s)) return 'Kontrak Gabungan';
+      if (/\bkhs\b|kesepakatan\s+harga\s+satuan/.test(s)) return 'Kontrak KHS';
+      if (/lump\s*sum/.test(s)) return 'Kontrak Lumpsum';
+      if (/harga\s+satuan/.test(s)) return 'Kontrak Harga Satuan';
+      return txt(v);
+    };
+    const jkMap = new Map(jkBase.map(k => [k, { count: 0, value: 0 }]));
+    L.forEach(c => {
+      const k = normJK(c.jenisKontrak);
+      if (!k) return;
+      if (!jkMap.has(k)) jkMap.set(k, { count: 0, value: 0 });
+      const st = jkMap.get(k);
+      st.count += 1;
+      st.value += c.nilai;
+    });
+    const jkEntries = [...jkMap.entries()];
+    const jkVal = jenisKontrakMode === 'value';
+    const jkMeta = $('#jenisKontrakMeta');
+    if (jkMeta) jkMeta.textContent = jkEntries.map(([k, st]) => `${k}: ${st.count}`).join(' · ');
+    mk('cJenisKontrak', {
+      type: 'bar',
+      data: {
+        labels: jkEntries.map(([k]) => k),
+        datasets: [{
+          label: jkVal ? 'Nilai Kontrak' : 'Jumlah Kontrak',
+          data: jkEntries.map(([, st]) => jkVal ? st.value : st.count),
+          backgroundColor: jkEntries.map((_, i) => PAL[i % PAL.length]),
+          borderRadius: 6,
+          maxBarThickness: 64
+        }]
+      },
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, ticks: jkVal ? { callback: v => short(v) } : { precision: 0 } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: c => {
+                const st = jkEntries[c.dataIndex][1];
+                return jkVal ? ` ${rp(st.value)} (${st.count} kontrak)` : ` ${st.count} kontrak (${rp(st.value)})`;
+              }
+            }
+          }
+        }
+      }
+    });
 
     const v10 = [...groupBy(L, c => c.penyedia, c => c.nilai).entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
     mk('cVendor', { type: 'bar', data: { labels: v10.map(x => x[0].replace(/^PT\.? /, '')), datasets: [{ data: v10.map(x => x[1]), backgroundColor: '#34d399', borderRadius: 6 }] }, options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + rp(c.parsed.x) } } }, scales: { x: { ticks: { callback: v => short(v) } }, y: { grid: { display: false }, ticks: { font: { size: 11 } } } } } });
@@ -356,6 +413,7 @@
     $('#tbl thead').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderTable(); };
     $('#tbl tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) showDetail(tr.dataset.id); };
     $('#segTrend').onclick = e => { const b = e.target.closest('button'); if (!b) return; trendMode = b.dataset.m; [...$('#segTrend').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
+    $('#segJenisKontrak').onclick = e => { const b = e.target.closest('button'); if (!b) return; jenisKontrakMode = b.dataset.m; [...$('#segJenisKontrak').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
     $('#segHps').onclick = e => { const b = e.target.closest('button'); if (!b) return; hpsMode = b.dataset.m; [...$('#segHps').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
     $('#segDurasi').onclick = e => { const b = e.target.closest('button'); if (!b) return; durasiMode = b.dataset.m; [...$('#segDurasi').children].forEach(x => x.classList.toggle('on', x === b)); renderCharts(); };
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.hasAttribute('data-close')) m.hidden = true; }));
