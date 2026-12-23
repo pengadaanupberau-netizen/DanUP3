@@ -232,3 +232,8 @@ html.dark #rTestOut.ok{background:rgba(52,211,153,.14);color:#34d399}
 html.dark #rTestOut.err{background:rgba(251,113,133,.14);color:#fb7185}
 .copy-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
 .copy-row .btn{font-size:12px;padding:6px 10px}
+td.pdf-col{white-space:nowrap}
+.btn-pdf{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:8px;font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;background:rgba(14,165,233,.12);color:#0284c7;border:1px solid rgba(14,165,233,.28);transition:.15s}
+.btn-pdf:hover{background:#0ea5e9;color:#fff;border-color:#0ea5e9}
+html.dark .btn-pdf{background:rgba(56,189,248,.14);color:#38bdf8;border-color:rgba(56,189,248,.3)}
+html.dark .btn-pdf:hover{background:#38bdf8;color:#0b1020;border-color:#38bdf8}

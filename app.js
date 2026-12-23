@@ -5,7 +5,7 @@
   const NEEDED = ['Terkontrak (SPK)', 'Mon. Nilai (SPK)', 'Dokumen (SPK)', 'Terkontrak (PJ)', 'Mon. Nilai (PJ)', 'Dokumen (PJ)', 'MITRA TERKONTRAK & IDD'];
   const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const PAL = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f472b6', '#22d3ee', '#818cf8', '#a3e635', '#fb923c'];
-  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1', LS_YEAR = 'pgd.year.v1', LS_REG = 'pgd.reg.settings.v1';
+  const LS_DATA = 'pgd.data.v3', LS_SET = 'pgd.settings.v1', LS_YEAR = 'pgd.year.v1', LS_REG = 'pgd.reg.settings.v1';
   const DCFG = window.DASH_CONFIG || {};
 
   /* Impor pengaturan otomatis dari tautan #cfg=... (tanpa API Key rahasia) */
@@ -78,7 +78,7 @@
     return g;
   }
   function extractWorkbook(wb) {
-    const sheets = {};
+    const sheets = {}, links = {};
     NEEDED.forEach(name => {
       const real = wb.SheetNames.find(n => norm(n) === norm(name));
       if (!real) return;
@@ -87,15 +87,27 @@
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, range: { s: { r: 0, c: 0 }, e: ref.e } });
       const lim = /^dokumen/i.test(name) ? 55 : 40;
       sheets[name] = aoa.map(r => r.slice(0, lim));
+      const sl = {};
+      Object.keys(ws).forEach(addr => {
+        if (addr[0] === '!') return;
+        const cell = ws[addr];
+        const tgt = cell && cell.l && cell.l.Target;
+        if (tgt && /^https:\/\//i.test(tgt)) {
+          const rc = XLSX.utils.decode_cell(addr);
+          sl[rc.r + ':' + rc.c] = tgt;
+        }
+      });
+      if (Object.keys(sl).length) links[name] = sl;
     });
     if (!sheets['Terkontrak (SPK)']) throw new Error('Sheet "Terkontrak (SPK)" tidak ditemukan — pastikan file benar.');
+    sheets.__links = links;
     return sheets;
   }
   function loadInitial(y = activeYear) {
     try { const c = JSON.parse(localStorage.getItem(dataKey(y)) || 'null'); if (c && c.sheets) return Object.assign(c, { origin: 'cache', year: y }); } catch (e) { }
     if (y === '2026' && window.SNAPSHOT && window.SNAPSHOT.sheets) {
       const s = window.SNAPSHOT, sheets = {};
-      Object.keys(s.sheets).forEach(k => sheets[k] = gridFromRows(s.sheets[k]));
+      Object.keys(s.sheets).forEach(k => sheets[k] = k === '__links' ? s.sheets[k] : gridFromRows(s.sheets[k]));
       return { sheets, syncedAt: s.syncedAt, fileName: s.fileName, modifiedTime: null, origin: 'snapshot', year: '2026' };
     }
     return null;
@@ -116,15 +128,25 @@
   const rowsOf = (g, first = 1) => (g || []).slice(first).filter(r => r && r.length);
   function buildModel(S) {
     const findCol = (g, re, fb) => { const h = (g && g[0]) || []; const i = h.findIndex(v => re.test(txt(v))); return i >= 0 ? i : fb; };
+    const linkAt = (sheet, ri, ci) => {
+      const u = S.__links && S.__links[sheet] && S.__links[sheet][ri + ':' + ci];
+      return u && /^https:\/\//i.test(u) ? u : '';
+    };
     const dokSPK = {}, dokPJ = {};
-    const spkEprocI = findCol(S['Dokumen (SPK)'], /eproc/i, 3), spkKatI = findCol(S['Dokumen (SPK)'], /kategori/i, 5), spkMetI = findCol(S['Dokumen (SPK)'], /metode/i, 6), spkDurI = findCol(S['Dokumen (SPK)'], /total\s*hari/i, 41);
-    rowsOf(S['Dokumen (SPK)']).forEach(r => { if (r[spkEprocI]) dokSPK[txt(r[spkEprocI])] = { kategori: txt(r[spkKatI]), metode: txt(r[spkMetI]), durasi: isNum(r[spkDurI]) ? num(r[spkDurI]) : null }; });
+    const spkEprocI = findCol(S['Dokumen (SPK)'], /eproc/i, 3), spkKatI = findCol(S['Dokumen (SPK)'], /kategori/i, 5), spkMetI = findCol(S['Dokumen (SPK)'], /metode/i, 6), spkNoI = findCol(S['Dokumen (SPK)'], /nomor\s*kontrak|spk/i, 28), spkDurI = findCol(S['Dokumen (SPK)'], /total\s*hari/i, 41);
+    (S['Dokumen (SPK)'] || []).forEach((r, ri) => {
+      if (ri < 1 || !r || !r.length) return;
+      if (r[spkEprocI]) dokSPK[txt(r[spkEprocI])] = { kategori: txt(r[spkKatI]), metode: txt(r[spkMetI]), durasi: isNum(r[spkDurI]) ? num(r[spkDurI]) : null, pdf: linkAt('Dokumen (SPK)', ri, spkNoI) };
+    });
     const pjEprocI = findCol(S['Dokumen (PJ)'], /eproc/i, 1), pjMetI = findCol(S['Dokumen (PJ)'], /metode/i, 5), pjKatI = findCol(S['Dokumen (PJ)'], /kategori/i, 6), pjNoI = findCol(S['Dokumen (PJ)'], /nomor\s*pj/i, 44), pjDurI = findCol(S['Dokumen (PJ)'], /total\s*hari/i, 49);
-    rowsOf(S['Dokumen (PJ)']).forEach(r => {
+    (S['Dokumen (PJ)'] || []).forEach((r, ri) => {
+      if (ri < 1 || !r || !r.length) return;
       const info = {};
       if (txt(r[pjKatI])) info.kategori = txt(r[pjKatI]);
       if (txt(r[pjMetI])) info.metode = txt(r[pjMetI]);
       if (isNum(r[pjDurI])) info.durasi = num(r[pjDurI]);
+      const pdf = linkAt('Dokumen (PJ)', ri, pjNoI);
+      if (pdf) info.pdf = pdf;
       if (r[pjEprocI]) dokPJ[txt(r[pjEprocI])] = Object.assign({}, dokPJ[txt(r[pjEprocI])] || {}, info);
       if (r[pjNoI]) dokPJ[txt(r[pjNoI])] = Object.assign({}, dokPJ[txt(r[pjNoI])] || {}, info);
     });
@@ -137,10 +159,11 @@
     });
     const spkJkI = findCol(S['Terkontrak (SPK)'], /jenis\s*kontrak/i, 12);
     const list = [];
-    rowsOf(S['Terkontrak (SPK)']).forEach(r => {
-      if (!isNum(r[0]) || !r[1]) return;
+    (S['Terkontrak (SPK)'] || []).forEach((r, ri) => {
+      if (ri < 1 || !r || !r.length || !isNum(r[0]) || !r[1]) return;
       const n = nilai[num(r[0])] || { hps: 0, nego: 0, ppn: 0, eff: 0 }; const dk = dokSPK[txt(r[13])] || {};
-      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[spkJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
+      const pdf = linkAt('Terkontrak (SPK)', ri, 1) || linkAt('Terkontrak (SPK)', ri, 2) || dk.pdf || '';
+      list.push({ jenis: 'SPK', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]) || '—', direksi: txt(r[9]), anggaran: txt(r[10]) || '—', sumber: txt(r[11]), jenisKontrak: txt(r[spkJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: n.hps, nego: n.nego, ppn: n.ppn, eff: n.eff, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null, pdf });
     });
     const pj = { hps: 0, nego: 0, eff: 0, rows: [] };
     rowsOf(S['Mon. Nilai (PJ)']).forEach(r => {
@@ -151,9 +174,11 @@
       pj.rows.push({ no: num(r[0]), bidang: txt(r[1]).replace(/ · /g, ' & ') || '—', hps, nego, ppn: num(r[8]), eff });
     });
     const pjJkI = findCol(S['Terkontrak (PJ)'], /jenis\s*kontrak/i, 10);
-    rowsOf(S['Terkontrak (PJ)']).forEach(r => {
-      if (!isNum(r[0]) || !r[1]) return; const dk = Object.assign({}, dokPJ[txt(r[13])] || {}, dokPJ[txt(r[1])] || {});
-      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[pjJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null });
+    (S['Terkontrak (PJ)'] || []).forEach((r, ri) => {
+      if (ri < 1 || !r || !r.length || !isNum(r[0]) || !r[1]) return;
+      const dk = Object.assign({}, dokPJ[txt(r[13])] || {}, dokPJ[txt(r[1])] || {});
+      const pdf = linkAt('Terkontrak (PJ)', ri, 1) || linkAt('Terkontrak (PJ)', ri, 2) || dk.pdf || '';
+      list.push({ jenis: 'PJ', no: num(r[0]), nomor: txt(r[1]), paket: txt(r[2]), tgl: dt(r[3]), hari: num(r[4]), batas: dt(r[5]), penyedia: txt(r[6]), nilai: num(r[7]), bidang: txt(r[8]).replace(/ · /g, ' & ') || '—', direksi: txt(r[9]), anggaran: '—', sumber: txt(r[12]), jenisKontrak: txt(r[pjJkI]), eproc: txt(r[13]), tw: num(r[15]), bulan: txt(r[17]), hps: 0, nego: 0, ppn: 0, eff: 0, kategori: dk.kategori || '—', metode: dk.metode || '—', durasi: dk.durasi ?? null, pdf });
     });
     list.forEach(c => { c.m = c.tgl ? c.tgl.getUTCMonth() : Math.max(MONTHS.findIndex(m => norm(m) === norm(c.bulan)), 0); c.mName = MONTHS[c.m]; c.id = c.jenis + c.no; });
     const idd = {};
@@ -300,7 +325,7 @@
     }
   }
 
-  const COLS = [['jenis', 'Jenis'], ['nomor', 'Nomor Kontrak'], ['paket', 'Paket Pengadaan'], ['penyedia', 'Penyedia'], ['bidang', 'Bidang'], ['tgl', 'Tgl Kontrak'], ['batas', 'Batas'], ['nilai', 'Nilai (incl. PPN)']];
+  const COLS = [['jenis', 'Jenis'], ['nomor', 'Nomor Kontrak'], ['paket', 'Paket Pengadaan'], ['penyedia', 'Penyedia'], ['bidang', 'Bidang'], ['tgl', 'Tgl Kontrak'], ['batas', 'Batas'], ['nilai', 'Nilai (incl. PPN)'], ['pdf', 'Dokumen']];
   function fillFilters() {
     const opt = (sel, vals, keep) => { const cur = keep ? $(sel).value : ''; const first = $(sel).options[0].outerHTML; $(sel).innerHTML = first + vals.map(v => `<option>${esc(v)}</option>`).join(''); $(sel).value = vals.includes(cur) ? cur : ''; };
     opt('#fBidang', [...new Set(MODEL.list.map(c => c.bidang))].sort(), 1);
@@ -316,12 +341,13 @@
   function renderTable() {
     $('#tbl thead').innerHTML = '<tr>' + COLS.map(c => `<th data-k="${c[0]}">${c[1]}${sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
     const rows = filtered(); $('#rowCount').textContent = `${rows.length} dari ${MODEL.list.length}`;
-    $('#tbl tbody').innerHTML = rows.map(c => `<tr data-id="${c.id}"><td><span class="tag ${c.jenis === 'PJ' ? 'pj' : ''}">${c.jenis}</span></td><td>${esc(c.nomor)}</td><td class="pkg">${esc(c.paket)}</td><td>${esc(c.penyedia)}</td><td>${esc(c.bidang)}</td><td>${fDate(c.tgl)}</td><td>${fDate(c.batas)}</td><td class="num">${rp(c.nilai)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:30px;text-align:center">Tidak ada data.</td></tr>';
+    $('#tbl tbody').innerHTML = rows.map(c => `<tr data-id="${c.id}"><td><span class="tag ${c.jenis === 'PJ' ? 'pj' : ''}">${c.jenis}</span></td><td>${esc(c.nomor)}</td><td class="pkg">${esc(c.paket)}</td><td>${esc(c.penyedia)}</td><td>${esc(c.bidang)}</td><td>${fDate(c.tgl)}</td><td>${fDate(c.batas)}</td><td class="num">${rp(c.nilai)}</td><td class="pdf-col">${c.pdf ? `<a class="btn-pdf" href="${esc(c.pdf)}" target="_blank" rel="noopener noreferrer" title="Buka PDF Kontrak di Google Drive" onclick="event.stopPropagation()">📄 Cek PDF</a>` : '<span class="muted small">—</span>'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted" style="padding:30px;text-align:center">Tidak ada data.</td></tr>';
   }
   function showDetail(id) {
     const c = MODEL.list.find(x => x.id === id); if (!c) return;
     const f = [['Jenis', c.jenis + (c.jenisKontrak ? ' · ' + c.jenisKontrak : '')], ['Nomor', c.nomor], ['No. EPROC', c.eproc], ['Penyedia', c.penyedia + (MODEL.idd[c.penyedia] ? ` (IDD: ${MODEL.idd[c.penyedia]})` : '')], ['Bidang / User', c.bidang], ['Direksi Pekerjaan', c.direksi], ['Anggaran', c.anggaran + (c.sumber ? ' — ' + c.sumber : '')], ['Kategori / Metode', `${c.kategori} · ${c.metode}`], ['Tanggal Kontrak', fDate(c.tgl)], ['Durasi Pengadaan', c.durasi != null ? c.durasi + ' hari' : '—'], ['Jangka Waktu', c.hari + ' hari'], ['Batas Kontrak', fDate(c.batas)], ['Triwulan', c.tw ? 'TW ' + c.tw : '—'], ['HPS (excl. PPN)', c.hps ? rp(c.hps) : '—'], ['Hasil Negosiasi', c.nego ? rp(c.nego) : '—'], ['Efisiensi', c.hps ? `${rp(c.eff)} (${pct(c.eff / c.hps)})` : '—'], ['Nilai Terkontrak', rp(c.nilai)]];
-    $('#detailBody').innerHTML = `<h2>${esc(c.paket)}</h2><dl class="dl">${f.map(x => `<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`;
+    const pdfRow = `<dt>Dokumen PDF</dt><dd>${c.pdf ? `<a class="btn-pdf" href="${esc(c.pdf)}" target="_blank" rel="noopener noreferrer">📄 Buka PDF Kontrak (Google Drive)</a>` : '<span class="muted">Link PDF belum tersedia di spreadsheet</span>'}</dd>`;
+    $('#detailBody').innerHTML = `<h2>${esc(c.paket)}</h2><dl class="dl">${f.map(x => `<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}${pdfRow}</dl>`;
     $('#mDetail').hidden = false;
   }
   function render() {
@@ -417,9 +443,9 @@
 
   /* ---------- events ---------- */
   function csv() {
-    const rows = filtered(), h = ['Jenis', 'Nomor', 'Paket', 'Penyedia', 'Bidang', 'Tgl Kontrak', 'Batas', 'Nilai'];
+    const rows = filtered(), h = ['Jenis', 'Nomor', 'Paket', 'Penyedia', 'Bidang', 'Tgl Kontrak', 'Batas', 'Nilai', 'Link PDF'];
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const body = rows.map(c => [c.jenis, c.nomor, c.paket, c.penyedia, c.bidang, fDate(c.tgl), fDate(c.batas), c.nilai].map(q).join(','));
+    const body = rows.map(c => [c.jenis, c.nomor, c.paket, c.penyedia, c.bidang, fDate(c.tgl), fDate(c.batas), c.nilai, c.pdf || ''].map(q).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [h.map(q).join(','), ...body].join('\n')], { type: 'text/csv' })); a.download = 'kontrak-pengadaan.csv'; a.click();
   }
   function applyTheme(dark) {
