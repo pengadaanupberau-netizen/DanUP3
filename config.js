@@ -4,7 +4,7 @@
  * CATATAN: Jangan menaruh API Key rahasia di file ini — simpan API Key di Script Properties Apps Script.
  */
 window.DASH_CONFIG = {
-  bridgeUrl: '',
+  bridgeUrl: 'https://script.google.com/macros/s/AKfycbzmQ2cxETMxRIGVv5YwZaNn-QbH4usHIYjrh2f5Oe1Rn3vCPM7MUzD1YFXbLUYUiYgc0g/exec',
   regFolderId: '',
   regProvider: 'gemini',
   regModel: 'gemini-2.5-flash',
