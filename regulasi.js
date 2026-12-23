@@ -10,11 +10,13 @@
     openrouter: { name: 'OpenRouter', defaultModel: 'google/gemma-3-27b-it:free', keyHint: 'OpenRouter API Key (openrouter.ai/keys)', endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
     custom: { name: 'Custom AI', defaultModel: 'llama3.1', keyHint: 'API Key (opsional untuk Ollama lokal)', endpoint: 'http://localhost:11434/v1/chat/completions' }
   };
-  const cfg = Object.assign({ folderId: '', provider: 'gemini', endpoint: '', geminiKey: '', model: 'gemini-2.5-flash', mode: 'telaah' }, JSON.parse(localStorage.getItem(LS) || '{}'));
+  const DCFG = window.DASH_CONFIG || {};
+  const cfg = Object.assign({ folderId: DCFG.regFolderId || '', provider: DCFG.regProvider || 'gemini', endpoint: '', geminiKey: '', model: DCFG.regModel || 'gemini-2.5-flash', mode: 'telaah' }, JSON.parse(localStorage.getItem(LS) || '{}'));
+  if (!cfg.folderId && DCFG.regFolderId) cfg.folderId = DCFG.regFolderId.trim();
   if (!PROVIDERS[cfg.provider]) cfg.provider = 'gemini';
   const mainCfg = () => { try { return JSON.parse(localStorage.getItem(LS_MAIN) || '{}'); } catch (e) { return {}; } };
   const driveKey = () => mainCfg().key || '';
-  const bridgeUrl = () => (mainCfg().bridgeUrl || '').trim();
+  const bridgeUrl = () => (mainCfg().bridgeUrl || DCFG.bridgeUrl || '').trim();
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
   const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
   const MAMMOTH = 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';

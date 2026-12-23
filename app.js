@@ -5,7 +5,40 @@
   const NEEDED = ['Terkontrak (SPK)', 'Mon. Nilai (SPK)', 'Dokumen (SPK)', 'Terkontrak (PJ)', 'Mon. Nilai (PJ)', 'Dokumen (PJ)', 'MITRA TERKONTRAK & IDD'];
   const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const PAL = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f472b6', '#22d3ee', '#818cf8', '#a3e635', '#fb923c'];
-  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1', LS_YEAR = 'pgd.year.v1';
+  const LS_DATA = 'pgd.data.v2', LS_SET = 'pgd.settings.v1', LS_YEAR = 'pgd.year.v1', LS_REG = 'pgd.reg.settings.v1';
+  const DCFG = window.DASH_CONFIG || {};
+
+  /* Impor pengaturan otomatis dari tautan #cfg=... (tanpa API Key rahasia) */
+  let importedFromLink = false;
+  (function importHashConfig() {
+    const m = location.hash && location.hash.match(/#cfg=([A-Za-z0-9\-_]+)/);
+    if (!m) return;
+    try {
+      const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64 + '='.repeat((4 - b64.length % 4) % 4);
+      const bin = atob(pad), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const inc = JSON.parse(new TextDecoder().decode(bytes));
+      if (inc && typeof inc === 'object') {
+        const cur = JSON.parse(localStorage.getItem(LS_SET) || '{}');
+        if (inc.bridgeUrl) cur.bridgeUrl = String(inc.bridgeUrl).trim();
+        if (inc.files && typeof inc.files === 'object') cur.files = Object.assign({}, cur.files || {}, inc.files);
+        if (Array.isArray(inc.years) && inc.years.length) cur.years = inc.years;
+        if (typeof inc.auto === 'boolean') cur.auto = inc.auto;
+        if (inc.interval) cur.interval = +inc.interval;
+        localStorage.setItem(LS_SET, JSON.stringify(cur));
+        if (inc.regFolderId || inc.regProvider || inc.regModel) {
+          const rCur = JSON.parse(localStorage.getItem(LS_REG) || '{}');
+          if (inc.regFolderId) rCur.folderId = String(inc.regFolderId).trim();
+          if (inc.regProvider) rCur.provider = String(inc.regProvider).trim();
+          if (inc.regModel) rCur.model = String(inc.regModel).trim();
+          localStorage.setItem(LS_REG, JSON.stringify(rCur));
+        }
+        importedFromLink = true;
+      }
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch (e) { console.warn('Gagal membaca #cfg:', e); }
+  })();
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -21,10 +54,12 @@
 
   let DATA = null, MODEL = null, charts = {}, trendMode = 'count', hpsMode = 'all', durasiMode = 'month', jenisKontrakMode = 'count', sortKey = 'tgl', sortDir = -1, timer = null, busy = false, curView = 'dash', curJenis = '';
   const rawSet = JSON.parse(localStorage.getItem(LS_SET) || '{}');
-  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: '', key: '', auto: false, interval: 5 }, rawSet);
-  if (!Array.isArray(settings.years) || !settings.years.length) settings.years = ['2026', '2027'];
+  const settings = Object.assign({ fileId: DEFAULT_FILE_ID, bridgeUrl: DCFG.bridgeUrl || '', key: '', auto: !!DCFG.autoSync, interval: DCFG.syncInterval || 5 }, rawSet);
+  if (!settings.bridgeUrl && DCFG.bridgeUrl) settings.bridgeUrl = DCFG.bridgeUrl.trim();
+  if (!Array.isArray(settings.years) || !settings.years.length) settings.years = Object.keys(DCFG.files || {}).length ? Object.keys(DCFG.files) : ['2026', '2027'];
   if (!settings.years.includes('2026')) settings.years.unshift('2026');
-  settings.files = Object.assign({ '2026': settings.fileId || DEFAULT_FILE_ID, '2027': '' }, settings.files || {});
+  settings.files = Object.assign({ '2026': settings.fileId || DEFAULT_FILE_ID, '2027': '' }, DCFG.files || {}, settings.files || {});
+  Object.keys(DCFG.files || {}).forEach(y => { if (!settings.files[y] && DCFG.files[y]) settings.files[y] = DCFG.files[y]; });
   if (!settings.files['2026']) settings.files['2026'] = DEFAULT_FILE_ID;
   let activeYear = localStorage.getItem(LS_YEAR) || '2026';
   if (!settings.years.includes(activeYear)) activeYear = '2026';
@@ -428,6 +463,26 @@
       if (yearFileId(activeYear)) syncDrive(true); else toast('Pengaturan disimpan');
     };
     $('#sReset').onclick = () => { localStorage.removeItem(dataKey(activeYear)); location.reload(); };
+    const sh = $('#sShare');
+    if (sh) sh.onclick = async () => {
+      const bUrl = ($('#sBridge').value || settings.bridgeUrl || '').trim();
+      if (!bUrl) { toast('Isi dulu URL Web App Apps Script sebelum menyalin link'); return; }
+      const files = Object.assign({}, settings.files);
+      document.querySelectorAll('#sYearFiles input[data-yf]').forEach(inp => {
+        files[inp.dataset.yf] = inp.value.trim().replace(/^.*\/d\/([\w-]+).*$/, '$1');
+      });
+      let rCfg = {}; try { rCfg = JSON.parse(localStorage.getItem(LS_REG) || '{}'); } catch (e) { }
+      const payload = { bridgeUrl: bUrl, files, years: settings.years, auto: $('#sAuto').checked, interval: +$('#sInterval').value };
+      if (rCfg.folderId) payload.regFolderId = rCfg.folderId;
+      if (rCfg.provider) payload.regProvider = rCfg.provider;
+      if (rCfg.model) payload.regModel = rCfg.model;
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b));
+      const encoded = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const url = location.origin + location.pathname + '#cfg=' + encoded;
+      try { await navigator.clipboard.writeText(url); toast('Link pengaturan disalin — buka di perangkat lain agar otomatis terhubung ✓'); }
+      catch (e) { prompt('Salin link pengaturan ini untuk perangkat lain:', url); }
+    };
   }
 
   /* ---------- mitra terkontrak ---------- */
@@ -524,6 +579,7 @@
   }
   window.addEventListener('DOMContentLoaded', () => {
     bind(); bindNav(); applyData(loadInitial(activeYear), activeYear); setAuto();
+    if (importedFromLink) toast('Pengaturan URL Apps Script berhasil diterapkan dari tautan ✓');
     if (yearFileId(activeYear) && (settings.bridgeUrl || settings.key)) syncDrive(false);
   });
 })();

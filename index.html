@@ -153,8 +153,8 @@
   <label>Google API Key (opsional / lama)<input id="sKey" placeholder="Kosongkan jika pakai Apps Script" spellcheck="false"></label>
   <label class="row"><input type="checkbox" id="sAuto"> Sinkron otomatis setiap
     <select id="sInterval"><option value="1">1 menit</option><option value="5" selected>5 menit</option><option value="15">15 menit</option><option value="60">60 menit</option></select></label>
-  <div class="row end"><button class="btn" id="sReset">Reset ke data awal</button><button class="btn primary" id="sSave">Simpan &amp; Sinkronkan</button></div>
-  <p class="muted small">URL Apps Script ini otomatis dipakai juga oleh menu <b>Regulasi</b> untuk sinkronisasi folder Drive. Tanpa Apps Script, gunakan tombol <b>Unggah .xlsx</b>.</p>
+  <div class="row end" style="flex-wrap:wrap"><button type="button" class="btn" id="sShare" title="Salin tautan dashboard yang sudah membawa URL Apps Script untuk dibuka di perangkat lain">🔗 Salin Link Perangkat Lain</button><button class="btn" id="sReset">Reset ke data awal</button><button class="btn primary" id="sSave">Simpan &amp; Sinkronkan</button></div>
+  <p class="muted small">URL Apps Script ini otomatis dipakai juga oleh menu <b>Regulasi</b> untuk sinkronisasi folder Drive. Agar permanen di semua perangkat tanpa perlu salin tautan, isi <code>bridgeUrl</code> di file <code>config.js</code> repositori.</p>
 </div></div>
 
 <div class="modal" id="mReg" hidden><div class="sheet narrow">
@@ -199,6 +199,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="config.js"></script>
 <script src="snapshot.js"></script>
 <script src="app.js"></script>
 <script src="regulasi.js"></script>
