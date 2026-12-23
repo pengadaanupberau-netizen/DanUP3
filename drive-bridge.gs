@@ -15,9 +15,12 @@
  * 7. Tempel URL tersebut di Dashboard → ⚙ Pengaturan Sinkronisasi → URL Web App Apps Script
  */
 
-function getGeminiKey_() {
-  return (PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+function getProp_(name) {
+  return (PropertiesService.getScriptProperties().getProperty(name) || '').trim();
 }
+function getGeminiKey_() { return getProp_('GEMINI_API_KEY'); }
+function getGroqKey_() { return getProp_('GROQ_API_KEY'); }
+function getOpenRouterKey_() { return getProp_('OPENROUTER_API_KEY'); }
 
 function doGet(e) {
   try {
@@ -30,6 +33,8 @@ function doGet(e) {
         ok: true,
         app: 'Dashboard Pengadaan Drive & AI Bridge',
         hasGemini: !!getGeminiKey_(),
+        hasGroq: !!getGroqKey_(),
+        hasOpenRouter: !!getOpenRouterKey_(),
         time: new Date().toISOString()
       });
     }
@@ -121,25 +126,66 @@ function walkFolder(folder, prefix, depth, out) {
   }
 }
 
+function callOpenAICompat_(endpoint, apiKey, model, messages, extraHeaders) {
+  var headers = { Authorization: 'Bearer ' + apiKey };
+  if (extraHeaders) {
+    Object.keys(extraHeaders).forEach(function (k) { headers[k] = extraHeaders[k]; });
+  }
+  var resp = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify({ model: model, messages: messages, temperature: 0.1 }),
+    muteHttpExceptions: true
+  });
+  var code = resp.getResponseCode();
+  var data = {};
+  try { data = JSON.parse(resp.getContentText() || '{}'); } catch (pe) { }
+  if (code >= 200 && code < 300) {
+    var txt = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+    return { ok: true, text: txt || '(Model tidak memberi jawaban)', model: model };
+  }
+  return { ok: false, status: code, error: (data.error && data.error.message) ? data.error.message : ('HTTP ' + code) };
+}
+
 function doPost(e) {
   try {
     var raw = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
     var req = JSON.parse(raw);
     var action = String(req.action || 'gemini').toLowerCase();
 
-    if (action === 'gemini' || action === 'gemini_test') {
-      var apiKey = getGeminiKey_();
+    if (action === 'ai' || action === 'ai_test' || action === 'gemini' || action === 'gemini_test') {
+      var isTest = action === 'ai_test' || action === 'gemini_test';
+      var prov = String(req.provider || '').toLowerCase();
+      var gKey = getGeminiKey_(), qKey = getGroqKey_(), oKey = getOpenRouterKey_();
+      if (!prov) prov = gKey ? 'gemini' : (qKey ? 'groq' : (oKey ? 'openrouter' : 'gemini'));
+      if (prov === 'gemini' && !gKey && (qKey || oKey)) prov = qKey ? 'groq' : 'openrouter';
+
+      if (prov === 'groq' || prov === 'openrouter') {
+        var key = prov === 'groq' ? qKey : oKey;
+        if (!key) throw new Error((prov === 'groq' ? 'GROQ_API_KEY' : 'OPENROUTER_API_KEY') + ' belum diisi di Apps Script → Project Settings → Script Properties.');
+        var endpoint = prov === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+        var defaultModel = prov === 'groq' ? 'llama-3.3-70b-versatile' : 'google/gemma-3-27b-it:free';
+        var mdl = (req.model && !/^gemini/i.test(req.model)) ? String(req.model).trim() : defaultModel;
+        var msgs = isTest ? [{ role: 'user', content: 'Balas singkat: OK' }] : (req.messages || []);
+        var extra = prov === 'openrouter' ? { 'HTTP-Referer': 'https://pengadaanupberau-netizen.github.io/DanUP3/', 'X-Title': 'Dashboard Pengadaan UP3 Berau' } : null;
+        var res = callOpenAICompat_(endpoint, key, mdl, msgs, extra);
+        res.provider = prov;
+        return jsonOut(res);
+      }
+
+      var apiKey = gKey;
       if (!apiKey) {
-        throw new Error('GEMINI_API_KEY belum diisi di Apps Script → Project Settings → Script Properties.');
+        throw new Error('Belum ada API Key di Apps Script. Isi GEMINI_API_KEY, GROQ_API_KEY, atau OPENROUTER_API_KEY di Project Settings → Script Properties.');
       }
       var pref = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
       var models = [];
-      if (req.model) models.push(String(req.model).trim());
+      if (req.model && /^gemini/i.test(req.model)) models.push(String(req.model).trim());
       for (var i = 0; i < pref.length; i++) {
         if (models.indexOf(pref[i]) === -1) models.push(pref[i]);
       }
 
-      var payload = action === 'gemini_test'
+      var payload = isTest
         ? { contents: [{ role: 'user', parts: [{ text: 'Balas singkat: OK' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } }
         : req.body;
 
@@ -164,7 +210,7 @@ function doPost(e) {
         if (code >= 200 && code < 300) {
           var parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
           var text = parts.map(function (p) { return p.text || ''; }).join('');
-          return jsonOut({ ok: true, text: text || '(Model tidak memberi jawaban)', model: m });
+          return jsonOut({ ok: true, provider: 'gemini', text: text || '(Model tidak memberi jawaban)', model: m });
         }
         lastStatus = code;
         lastErr = (data.error && data.error.message) ? data.error.message : ('HTTP ' + code);

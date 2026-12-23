@@ -230,3 +230,5 @@ html.dark .verdict.err{background:rgba(251,113,133,.18);color:#fb7185}
 #rTestOut.err{background:rgba(225,29,72,.08);border-color:rgba(225,29,72,.28);color:#e11d48}
 html.dark #rTestOut.ok{background:rgba(52,211,153,.14);color:#34d399}
 html.dark #rTestOut.err{background:rgba(251,113,133,.14);color:#fb7185}
+.copy-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.copy-row .btn{font-size:12px;padding:6px 10px}

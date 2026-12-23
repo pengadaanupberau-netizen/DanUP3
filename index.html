@@ -160,13 +160,22 @@
 <div class="modal" id="mReg" hidden><div class="sheet narrow">
   <button class="x" data-close>×</button>
   <h2>Pengaturan Regulasi</h2>
-  <p class="muted">Sinkronisasi folder Google Drive memakai <b>URL Web App Apps Script</b> dari pengaturan sinkron utama (⚙ di pojok kanan atas). Untuk analisis &amp; telaah AI, isi <b>Gemini API Key</b> dari <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> di bawah, <b>atau</b> simpan <code>GEMINI_API_KEY</code> di Script Properties Apps Script agar semua pengguna otomatis terhubung.</p>
+  <p class="muted">Sinkronisasi folder Google Drive memakai <b>URL Web App Apps Script</b> dari pengaturan sinkron utama (⚙ di pojok kanan atas). Untuk analisis &amp; telaah AI, pilih penyedia AI di bawah (<b>Gemini</b>, <b>Groq gratis</b>, <b>OpenRouter gratis</b>, atau <b>Ollama/Custom</b>), <b>atau</b> simpan API Key di Script Properties Apps Script agar semua pengguna otomatis terhubung.</p>
   <label>ID / Link Folder Google Drive<input id="rFolder" spellcheck="false" placeholder="https://drive.google.com/drive/folders/..."></label>
-  <label>Gemini API Key (opsional jika sudah diatur di Apps Script)<input id="rGemini" type="password" placeholder="AIza…" spellcheck="false" autocomplete="off"></label>
-  <label>Model Gemini<input id="rModel" spellcheck="false" placeholder="gemini-2.5-flash"></label>
+  <label>Penyedia AI
+    <select id="rProvider">
+      <option value="gemini">Google Gemini (aistudio.google.com/apikey)</option>
+      <option value="groq">Groq — Gratis &amp; Cepat (console.groq.com/keys)</option>
+      <option value="openrouter">OpenRouter — Model Gratis (openrouter.ai/keys)</option>
+      <option value="custom">Custom OpenAI-Compatible / Ollama Lokal</option>
+    </select>
+  </label>
+  <label id="rEndpointWrap" style="display:none">Endpoint URL (OpenAI-Compatible)<input id="rEndpoint" spellcheck="false" placeholder="http://localhost:11434/v1/chat/completions"></label>
+  <label><span id="rKeyLabel">API Key (opsional jika sudah diatur di Apps Script)</span><input id="rGemini" type="password" placeholder="AIza… / gsk_… / sk-or-…" spellcheck="false" autocomplete="off"></label>
+  <label>Model AI<input id="rModel" spellcheck="false" placeholder="gemini-2.5-flash"></label>
   <div id="rTestOut" class="muted small" style="display:none"></div>
   <div class="row end"><button type="button" class="btn" id="rTestAi">Uji Koneksi AI</button><button class="btn primary" id="rSave">Simpan</button></div>
-  <p class="muted small">Tanpa koneksi AI, pertanyaan tetap dijawab dengan menampilkan kutipan pasal yang paling relevan. Dokumen (PDF, DOCX, TXT) dibaca dan disimpan di browser ini (IndexedDB).</p>
+  <p class="muted small">Tanpa koneksi AI, pertanyaan tetap dijawab dengan <b>Telaah Lokal Terstruktur</b> dari pasal regulasi yang relevan + tombol salin prompt untuk Gemini/ChatGPT Web. Dokumen (PDF, DOCX, TXT) disimpan di browser ini (IndexedDB).</p>
 </div></div>
 
 <div class="toast" id="toast"></div>
