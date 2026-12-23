@@ -5,7 +5,7 @@
  */
 window.DASH_CONFIG = {
   bridgeUrl: 'https://script.google.com/macros/s/AKfycbzmQ2cxETMxRIGVv5YwZaNn-QbH4usHIYjrh2f5Oe1Rn3vCPM7MUzD1YFXbLUYUiYgc0g/exec',
-  regFolderId: '',
+  regFolderId: '1bjN7j4P2QOJZnC8iIoDUpmkJe9S3upm7',
   regProvider: 'gemini',
   regModel: 'gemini-2.5-flash',
   autoSync: false,
